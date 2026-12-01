@@ -1,0 +1,92 @@
+name: Daily Indian Stock Market Closing Report
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TARGET TIME: 06:30 PM IST (18:30 IST), every NSE trading day (Mon-Fri).
+# GitHub cron is evaluated in UTC. IST = UTC + 5:30 (no DST).
+#   18:30 IST - 5:30 = 13:00 UTC.
+#
+#   PRIMARY  : 13:00 UTC (Mon-Fri) = 06:30 PM IST
+#   BACKUP-1 : 13:45 UTC (Mon-Fri) = 07:15 PM IST (covers GitHub scheduler delays)
+#   BACKUP-2 : 14:30 UTC (Mon-Fri) = 08:00 PM IST (last resort before 22:30 cutoff)
+#
+# HOLIDAY & DUPLICATE PROTECTION:
+#   - Skips weekends, NSE CM trading holidays, and days with no verified closing data.
+#   - Records trading_date in Google Sheet 'Bot State!B3' ONLY after Telegram
+#     succeeds. Backup crons skip if Bot State!B3 already equals trading_date.
+#   - Bot State!A1 = Telegram bot offset, B1 = Morning Buying Zone, B2 = old Morning Brief.
+# ─────────────────────────────────────────────────────────────────────────────
+
+on:
+  schedule:
+    - cron: '0 13 * * 1-5'
+    - cron: '45 13 * * 1-5'
+    - cron: '30 14 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Send even if already sent today (bypasses marker and window)'
+        required: false
+        default: false
+        type: boolean
+      dry_run:
+        description: 'Build and print the report in the log only (no Telegram, no sheet write)'
+        required: false
+        default: false
+        type: boolean
+      latest_session:
+        description: 'Use latest completed NSE trading session (for weekend/holiday testing)'
+        required: false
+        default: false
+        type: boolean
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  PYTHONPATH: src
+
+concurrency:
+  group: evening-market-report
+  cancel-in-progress: false
+
+jobs:
+  evening-report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+    - name: Log trigger timing
+      run: |
+        echo "Trigger event : ${{ github.event_name }}"
+        echo "Runner UTC    : $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+        echo "Runner IST    : $(TZ='Asia/Kolkata' date '+%Y-%m-%d %H:%M:%S IST')"
+
+    - name: Checkout Repository
+      uses: actions/checkout@v4.2.2
+
+    - name: Set up Python
+      uses: actions/setup-python@v5.6.0
+      with:
+        python-version: '3.11'
+        cache: 'pip'
+
+    - name: Install Dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+
+    - name: Send Evening Market Closing Report
+      env:
+        SHEET_ID: ${{ secrets.SHEET_ID }}
+        GOOGLE_CREDENTIALS_JSON: ${{ secrets.GOOGLE_CREDENTIALS_JSON }}
+        TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+        TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      run: |
+        ARGS=""
+        if [ "${{ github.event.inputs.force }}" = "true" ]; then ARGS="$ARGS --force"; fi
+        if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then ARGS="$ARGS --dry-run"; fi
+        if [ "${{ github.event.inputs.latest_session }}" = "true" ]; then ARGS="$ARGS --latest-session"; fi
+        python scripts/evening_market_report.py $ARGS
+
+    - name: Log completion timing
+      if: always()
+      run: |
+        echo "Completed IST : $(TZ='Asia/Kolkata' date '+%Y-%m-%d %H:%M:%S IST')"
