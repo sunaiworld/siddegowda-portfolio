@@ -346,10 +346,28 @@ def run_portfolio_update(sh):
     profiler.increment("Rows written", len(results))
     log.info(f"[CHECKPOINT] About to write GITHUB DATA — {len(results)} rows built")
 
+    # Include any cached fundamentals from Fundamentals Cache for holdings/MF look-through
+    for _sym_c, (_, _fdata_c) in (fc_cache or {}).items():
+        if _sym_c not in fund_map and _fdata_c:
+            fund_map[_sym_c] = _fdata_c
+
+    mf_holdings_for_sector, mf_tax_for_sector = {}, {}
+    try:
+        import sector_allocation
+        mf_holdings_for_sector, mf_tax_for_sector = sector_allocation.load_mf_portfolio_data()
+    except Exception as _mf_sec_err:
+        log.warning(f"Could not load MF data for Portfolio sector dashboard: {_mf_sec_err}")
+
     try:
         portfolio_rows = build_portfolio(prices, fund_map=fund_map, source_map=source_map, tech_map=tech_map, exclude_smallcases=False)
         with profiler.stage("[09] Portfolio sheet write", category="Google Sheets"):
-            write_portfolio(sh, portfolio_rows)
+            write_portfolio(
+                sh,
+                portfolio_rows,
+                fund_map=fund_map,
+                mf_holdings=mf_holdings_for_sector,
+                mf_tax_data=mf_tax_for_sector,
+            )
     except Exception as e:
         log.error(f"[CHECKPOINT] Portfolio build/write FAILED: {e}", exc_info=True)
         raise

@@ -30,6 +30,7 @@ from portfolio_builder import load_all_trades, compute_holdings, build_portfolio
 from data_fetcher import fetch_prices_batch, fetch_technicals
 import smallcase_loader
 import fund_cache
+import sector_allocation
 
 logging.basicConfig(
     level=logging.INFO,
@@ -39,7 +40,7 @@ logging.basicConfig(
 log = logging.getLogger("update_portfolio")
 
 
-def update_portfolio(dry_run=False, exclude_smallcases=False):
+def update_portfolio(dry_run=False, exclude_smallcases=False, reset_targets=False):
     log.info("Loading main portfolio trades from data/imports/...")
     trades = load_all_trades()
     if not trades:
@@ -87,6 +88,8 @@ def update_portfolio(dry_run=False, exclude_smallcases=False):
 
     log.info(f"Portfolio Summary: {len(combined_rows)} holdings | Invested: ₹{tot_inv:,.2f} | Value: ₹{tot_val:,.2f} | P&L: ₹{tot_pnl:,.2f} ({tot_ret:.2f}%)")
 
+    mf_holdings, mf_tax_data = sector_allocation.load_mf_portfolio_data()
+
     if dry_run:
         print("\n=== DRY RUN: PORTFOLIO ROWS ===")
         header = f"{'Symbol':<14} {'Shares':>8} {'Avg Buy':>10} {'CMP':>10} {'12 Months':>11} {'Invested':>12} {'Value':>12} {'P&L':>10} {'XIRR':>9} {'Return %':>9} {'Exit Target':<20} {'Signal':<12}"
@@ -99,6 +102,21 @@ def update_portfolio(dry_run=False, exclude_smallcases=False):
         print("-" * len(header))
         tot_xirr_str = f"{portfolio_dict.get('portfolio_xirr', '')}%" if portfolio_dict.get('portfolio_xirr') is not None else ""
         print(f"{'TOTAL':<14} {'':>8} {'':>10} {'':>10} {'':>11} {tot_inv:>12.2f} {tot_val:>12.2f} {tot_pnl:>10.2f} {tot_xirr_str:>9} {tot_ret:>8.2f}%\n")
+
+        sec_data = sector_allocation.build_sector_allocation_data(
+            combined_rows,
+            mf_holdings=mf_holdings,
+            mf_tax_data=mf_tax_data,
+            reset_requested=reset_targets,
+        )
+        print("=== DRY RUN: SECTOR ALLOCATION & REBALANCING ===")
+        print(f"Scope: {sec_data['scope_label']} | Total Value: ₹{sec_data['total_value']:,.2f} | Target Sum: {sec_data['target_sum']:.2f}%")
+        for sr in sec_data["sector_rows"]:
+            print(
+                f"{sr['sector']:<28} | Co:{sr['company_count']:>3} | Val: ₹{sr['value']:>12,.2f} | "
+                f"Cur:{sr['actual_pct']:>6.2f}% | Tgt:{sr['target_pct']:>6.2f}% | Diff:{sr['diff_pct']:>+6.2f}% | "
+                f"Adj: ₹{sr['adjustment']:>+12,.2f} | {sr['action']}"
+            )
         log.info("Dry-run complete. No Google Sheets updates made.")
         return True
 
@@ -106,8 +124,23 @@ def update_portfolio(dry_run=False, exclude_smallcases=False):
     client = get_gspread_client()
     sh = client.open_by_key(SHEET_ID) if SHEET_ID else client.open("siddegowda-portfolio")
 
+    fund_map = {}
+    try:
+        fc_cache = fund_cache.load_cache(sh)
+        fund_map = {sym: data for sym, (_, data) in fc_cache.items() if data}
+    except Exception as e:
+        log.warning(f"Could not load Fundamentals Cache: {e}")
+
     log.info("Writing Portfolio worksheet...")
-    write_portfolio(sh, portfolio_dict, tab_name="Portfolio")
+    write_portfolio(
+        sh,
+        portfolio_dict,
+        tab_name="Portfolio",
+        fund_map=fund_map,
+        mf_holdings=mf_holdings,
+        mf_tax_data=mf_tax_data,
+        reset_targets=reset_targets,
+    )
     log.info("✓ Portfolio tab successfully updated!")
     return True
 
@@ -116,7 +149,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Update Portfolio tab in Google Sheets")
     parser.add_argument("--dry-run", action="store_true", help="Print calculated rows without writing to Google Sheets")
     parser.add_argument("--exclude-smallcases", action="store_true", help="Exclude smallcase stocks from Portfolio tab")
+    parser.add_argument("--reset-targets", action="store_true", help="Reset sector target allocations to equal weight")
     args = parser.parse_args()
 
-    success = update_portfolio(dry_run=args.dry_run, exclude_smallcases=args.exclude_smallcases)
+    success = update_portfolio(
+        dry_run=args.dry_run,
+        exclude_smallcases=args.exclude_smallcases,
+        reset_targets=args.reset_targets,
+    )
     sys.exit(0 if success else 1)

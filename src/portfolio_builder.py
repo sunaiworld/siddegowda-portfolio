@@ -53,6 +53,12 @@ def read_symbols(sh):
                 
         for row in all_rows[1:]:
             sym = row[actual_sym_col].strip().upper() if len(row) > actual_sym_col else ""
+            if (
+                sym in ("COMBINED TOTAL", "WIFE PORTFOLIO TOTAL")
+                or "SECTOR ALLOCATION" in sym
+                or "REALISED PROFIT" in sym
+            ):
+                break
             if (sym and sym not in symbols and sym not in skip
                     and len(sym) <= 15 and sym.replace("&","").isalnum()):
                 symbols.append(sym)
@@ -766,7 +772,16 @@ def build_portfolio(prices, imports_dir="data/imports", fund_map=None, source_ma
     return {"groww": [], "zerodha": [], "combined": combined_rows, "portfolio_xirr": portfolio_xirr}
 
 
-def write_portfolio(sh, portfolio_dict, tab_name="Portfolio", view_title=None):
+def write_portfolio(
+    sh,
+    portfolio_dict,
+    tab_name="Portfolio",
+    view_title=None,
+    fund_map=None,
+    mf_holdings=None,
+    mf_tax_data=None,
+    reset_targets=False,
+):
     headers = PORTFOLIO_COLUMNS
     col_keys = {
         "Shares": "shares", "Avg Buy": "avg_buy", "CMP": "cmp",
@@ -820,6 +835,39 @@ def write_portfolio(sh, portfolio_dict, tab_name="Portfolio", view_title=None):
     all_data.append(subtotal_row)
 
     portfolio_table_end = len(all_data)
+
+    try:
+        ws = sh.worksheet(tab_name)
+    except Exception:
+        ws = sh.add_worksheet(tab_name, rows=len(all_data) + 60, cols=len(headers))
+
+    # ── Sector Allocation & Portfolio Rebalancing Dashboard (Portfolio Tab) ───
+    sector_meta = {}
+    if tab_name == "Portfolio" and combined_rows:
+        try:
+            import sector_allocation
+            existing_rows = []
+            try:
+                raw_existing = ws.get_all_values()
+                if isinstance(raw_existing, list):
+                    existing_rows = raw_existing
+            except Exception:
+                existing_rows = []
+
+            sheet_targets, sheet_reset = sector_allocation.extract_targets_from_sheet(existing_rows)
+            resolved_fund_map = sector_allocation.enrich_fund_map_from_sheet(sh, fund_map)
+            sector_data = sector_allocation.build_sector_allocation_data(
+                combined_rows,
+                fund_map=resolved_fund_map,
+                mf_holdings=mf_holdings,
+                mf_tax_data=mf_tax_data,
+                sheet_targets=sheet_targets,
+                reset_requested=(reset_targets or sheet_reset),
+            )
+            sector_meta = sector_allocation.append_sector_dashboard_rows(all_data, sector_data, len(headers))
+        except Exception as e:
+            log.warning(f"Could not build Sector Allocation Dashboard for Portfolio tab: {e}", exc_info=True)
+            sector_meta = {}
 
     # ── Monthly Realised Profit & Loss (Portfolio Tab) ────────────────────────
     # Positioned below the Portfolio table.
@@ -951,41 +999,41 @@ def write_portfolio(sh, portfolio_dict, tab_name="Portfolio", view_title=None):
                 all_data.append(pad_pnl([f"No trade records available for {broker_key}."]))
 
 
-    try:
-        ws = sh.worksheet(tab_name)
-    except Exception:
-        ws = sh.add_worksheet(tab_name, rows=len(all_data) + 20, cols=len(headers))
-
-    # Clear any native conditional formatting rules before updating
+    # Clear any native conditional formatting rules & charts before updating
     try:
         rules = sh.fetch_sheet_metadata({"includeGridData": False})
         sheet_meta = next((s for s in rules.get('sheets', []) if s.get('properties', {}).get('sheetId') == ws.id), None)
         if sheet_meta:
+            clear_pre_reqs = []
             cond_formats = sheet_meta.get("conditionalFormats", [])
             if cond_formats:
-                clear_cf_reqs = [{"deleteConditionalFormatRule": {"sheetId": ws.id, "index": 0}} for _ in cond_formats]
-                sheet_writer.batch_update_safe(sh, clear_cf_reqs)
+                clear_pre_reqs.extend([{"deleteConditionalFormatRule": {"sheetId": ws.id, "index": 0}} for _ in cond_formats])
+            existing_charts = sheet_meta.get("charts", [])
+            if existing_charts:
+                clear_pre_reqs.extend([{"deleteEmbeddedObject": {"objectId": ch["chartId"]}} for ch in existing_charts if "chartId" in ch])
+            if clear_pre_reqs:
+                sheet_writer.batch_update_safe(sh, clear_pre_reqs)
     except Exception as e:
-        log.warning(f"Could not clear conditional formats on {tab_name}: {e}")
+        log.warning(f"Could not clear conditional formats/charts on {tab_name}: {e}")
 
     sheet_writer.clear_sheet_safe(ws)
 
-    sheet_writer.update_sheet_safe(ws, "A1", all_data, value_input_option="RAW")
+    sheet_writer.update_sheet_safe(ws, "A1", all_data, value_input_option="USER_ENTERED")
     log.info(f"write_portfolio: wrote {len(all_data)} rows to '{tab_name}'")
     profiler.increment("Rows written", len(all_data))
 
     nc = len(headers)
     width_map = {
-        "Symbol": 100, "Shares": 55, "Avg Buy": 70, "CMP": 65,
-        "Day Chg%": 55, "1W Return %": 65, "1M Return %": 65, "3M Return %": 65, "6M Return %": 65,
-        "12 Months": 65,
-        "Invested": 85, "Value": 85, "P&L": 80, "Not > 5%": 75, "XIRR": 65, "Return %": 65, "Suggested Exit Target %": 130, "Wt %": 55,
+        "Symbol": 140, "Shares": 65, "Avg Buy": 85, "CMP": 85,
+        "Day Chg%": 75, "1W Return %": 75, "1M Return %": 80, "3M Return %": 80, "6M Return %": 80,
+        "12 Months": 90,
+        "Invested": 95, "Value": 115, "P&L": 85, "Not > 5%": 75, "XIRR": 65, "Return %": 65, "Suggested Exit Target %": 130, "Wt %": 55,
         "Stop Loss": 70, "Target": 70, "Buy More@": 70, "Signal": 110
     }
     widths = [width_map.get(h, 70) for h in headers]
     
     reqs = sheet_formatter.clear_all_formatting_reqs(ws.id) + sheet_formatter.get_structural_format_reqs(
-        ws.id, len(all_data), nc, widths=widths, freeze_rows=1, freeze_cols=1)
+        ws.id, max(0, portfolio_table_end - 1), nc, widths=widths, freeze_rows=1, freeze_cols=1)
 
     # Read market cap from GITHUB DATA tab (and Fundamentals Cache) for canonical symbol colour coding
     github_mcap_map = {}
@@ -1026,7 +1074,7 @@ def write_portfolio(sh, portfolio_dict, tab_name="Portfolio", view_title=None):
     for col_name in currency_cols:
         if col_name in headers:
             col_idx = headers.index(col_name)
-            reqs += sheet_formatter.get_currency_format_reqs(ws.id, 1, len(all_data), col_idx, col_idx + 1)
+            reqs += sheet_formatter.get_currency_format_reqs(ws.id, 1, portfolio_table_end, col_idx, col_idx + 1)
 
     pct_cols = [
         "Day Chg%", "1W Return %", "1M Return %", "3M Return %", "6M Return %", "12 Months",
@@ -1035,10 +1083,10 @@ def write_portfolio(sh, portfolio_dict, tab_name="Portfolio", view_title=None):
     for col_name in pct_cols:
         if col_name in headers:
             col_idx = headers.index(col_name)
-            reqs += sheet_formatter.get_percentage_format_reqs(ws.id, 1, len(all_data), col_idx, col_idx + 1)
+            reqs += sheet_formatter.get_percentage_format_reqs(ws.id, 1, portfolio_table_end, col_idx, col_idx + 1)
             
 
-    for i, row in enumerate(all_data):
+    for i, row in enumerate(all_data[:portfolio_table_end]):
         rn = i
         if i == 0 or len(row) <= SYMBOL_COL or row[SYMBOL_COL] == "" or "SUBTOTAL" in row[SYMBOL_COL] or "TOTAL" in row[SYMBOL_COL] or "GROWW" in row[SYMBOL_COL] or "ZERODHA" in row[SYMBOL_COL] or "COMBINED" in row[SYMBOL_COL]:
             continue
@@ -1405,5 +1453,23 @@ def write_portfolio(sh, portfolio_dict, tab_name="Portfolio", view_title=None):
     for r_idx, c_idx in pnl_currency_cells:
         reqs += sheet_formatter.get_currency_format_reqs(ws.id, r_idx, r_idx + 1, c_idx, c_idx + 1)
 
+    # 9. Sector Allocation & Portfolio Rebalancing Dashboard formatting
+    if sector_meta:
+        try:
+            import sector_allocation
+            reqs += sector_allocation.get_sector_dashboard_format_reqs(ws.id, sector_meta, nc)
+        except Exception as e:
+            log.warning(f"Sector dashboard formatting skipped: {e}")
+
     if reqs:
         sheet_writer.batch_update_safe(sh, reqs)
+
+    # 10. Native Google Sheets charts (Donut + Actual vs Target Bar) after cell values/formats commit
+    if sector_meta:
+        try:
+            import sector_allocation
+            chart_reqs = sector_allocation.get_sector_chart_reqs(ws.id, sector_meta)
+            if chart_reqs:
+                sheet_writer.batch_update_safe(sh, chart_reqs)
+        except Exception as e:
+            log.warning(f"Sector dashboard chart insert failed (non-fatal): {e}")

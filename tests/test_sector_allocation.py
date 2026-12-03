@@ -1,0 +1,313 @@
+import os
+import sys
+import json
+import tempfile
+import unittest
+from unittest.mock import MagicMock, patch
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src")))
+
+import sector_allocation
+import portfolio_builder
+from config import PORTFOLIO_COLUMNS
+
+
+class TestSectorAllocationEngine(unittest.TestCase):
+
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.targets_path = os.path.join(self.tmpdir.name, "sector_targets.json")
+
+    def tearDown(self):
+        self.tmpdir.cleanup()
+
+    def test_classification_rules_etf_gold_reit_unclassified(self):
+        # Gold & Silver ETFs -> Gold & Silver ETFs
+        self.assertEqual(
+            sector_allocation.classify_direct_holding({"symbol": "GOLDBEES", "isins": {"INF204KB17I5"}}, {}),
+            ("Gold & Silver ETFs", "Gold/Silver ETF"),
+        )
+        self.assertEqual(
+            sector_allocation.classify_direct_holding({"symbol": "SILVERBEES", "isins": {"INF204KC1402"}}, {}),
+            ("Gold & Silver ETFs", "Gold/Silver ETF"),
+        )
+        # Broad / Factor ETFs with INF ISIN & blank sector -> Equity ETFs
+        self.assertEqual(
+            sector_allocation.classify_direct_holding({"symbol": "HDFCMOMENT", "isins": {"INF179KC1HV6"}}, {"sector": ""}),
+            ("Equity ETFs", "Equity ETF"),
+        )
+        self.assertEqual(
+            sector_allocation.classify_direct_holding({"symbol": "IT", "isins": {"INF174KA1GC5"}}, {"sector": ""}),
+            ("Equity ETFs", "Equity ETF"),
+        )
+        # REIT / InvIT -> REITs & InvITs
+        self.assertEqual(
+            sector_allocation.classify_direct_holding({"symbol": "EMBASSY", "isins": {"INE041025011"}}, {"sector": "Real Estate"}),
+            ("REITs & InvITs", "REIT / InvIT"),
+        )
+        self.assertEqual(
+            sector_allocation.classify_direct_holding({"symbol": "INDIGRID", "isins": {"INE219X23014"}}, {"sector": "Utilities"}),
+            ("REITs & InvITs", "REIT / InvIT"),
+        )
+        # Stock with reliable sector
+        self.assertEqual(
+            sector_allocation.classify_direct_holding({"symbol": "TCS", "isins": {"INE467B01029"}}, {"sector": "Technology"}),
+            ("Technology", "Direct Stock"),
+        )
+        # Stock missing sector -> Unclassified (never guessed)
+        self.assertEqual(
+            sector_allocation.classify_direct_holding({"symbol": "MYSTERYCO", "isins": {"INE999A01011"}}, {"sector": ""}),
+            ("Unclassified", "Direct Stock"),
+        )
+
+    def test_mf_lookthrough_no_double_counting_and_unique_company_count(self):
+        combined_rows = [
+            {"symbol": "FORTIS", "shares": 10, "invested": 5000.0, "value": 6000.0, "isins": {"INE061F01013"}, "investment_source": "SELF"},
+            {"symbol": "HDFCBANK", "shares": 10, "invested": 10000.0, "value": 14000.0, "isins": {"INE040A01034"}, "investment_source": "SELF"},
+            {"symbol": "GOLDBEES", "shares": 100, "invested": 5000.0, "value": 6000.0, "isins": {"INF204KB17I5"}, "investment_source": "ETF"},
+        ]
+        fund_map = {
+            "FORTIS": {"sector": "Healthcare", "shortName": "Fortis Healthcare Ltd"},
+            "HDFCBANK": {"sector": "Financial Services", "shortName": "HDFC Bank Ltd"},
+            "INFY": {"sector": "Technology", "shortName": "Infosys Ltd"},
+        }
+        mf_holdings = {
+            "Zerodha:INF174K01LT0": {
+                "fund_name": "Kotak Midcap Fund - Direct Plan",
+                "isin": "INF174K01LT0",
+                "broker": "Zerodha",
+                "total_invested": 10000.0,
+                "total_units": 100.0,
+            },
+            "Groww:INF999999999": {
+                "fund_name": "Uncached Flexi Cap Fund",
+                "isin": "INF999999999",
+                "broker": "Groww",
+                "total_invested": 10000.0,
+                "total_units": 50.0,
+            },
+        }
+        mf_tax_data = {
+            "Zerodha:INF174K01LT0": {"current_value": 12000.0},
+            "Groww:INF999999999": {"current_value": 12000.0},
+        }
+        mf_stocks_map = {
+            "INF174K01LT0": {
+                "holdings": [
+                    {"clean_symbol": "FORTIS", "name": "Fortis Healthcare Ltd", "weight": 0.25},
+                    {"clean_symbol": "INFY", "name": "Infosys Ltd", "weight": 0.25},
+                ]
+            }
+        }
+
+        res = sector_allocation.build_sector_allocation_data(
+            combined_rows,
+            fund_map=fund_map,
+            mf_holdings=mf_holdings,
+            mf_tax_data=mf_tax_data,
+            mf_stocks_map=mf_stocks_map,
+            targets_path=self.targets_path,
+        )
+
+        # Total portfolio value: 6000 + 14000 + 6000 + 12000 + 12000 = 50000
+        self.assertAlmostEqual(res["total_value"], 50000.0, places=2)
+        self.assertAlmostEqual(res["total_invested"], 40000.0, places=2)
+
+        by_sec = {r["sector"]: r for r in res["sector_rows"]}
+        # Healthcare = 6000 (direct FORTIS) + 0.25*12000 (MF look-through FORTIS) = 9000, but 1 unique company (FORTIS)
+        self.assertAlmostEqual(by_sec["Healthcare"]["value"], 9000.0, places=2)
+        self.assertEqual(by_sec["Healthcare"]["company_count"], 1)
+        # Technology = 0.25*12000 (MF look-through INFY) = 3000
+        self.assertAlmostEqual(by_sec["Technology"]["value"], 3000.0, places=2)
+        # Mutual Funds (Unallocated) = 0.50*12000 (residual) + 12000 (uncached MF) = 18000
+        self.assertAlmostEqual(by_sec["Mutual Funds (Unallocated)"]["value"], 18000.0, places=2)
+        # Gold & Silver ETFs = 6000
+        self.assertAlmostEqual(by_sec["Gold & Silver ETFs"]["value"], 6000.0, places=2)
+        # Financial Services = 14000
+        self.assertAlmostEqual(by_sec["Financial Services"]["value"], 14000.0, places=2)
+
+        # Zero double-counting: sum of sector values == exact total_value
+        self.assertAlmostEqual(sum(r["value"] for r in res["sector_rows"]), 50000.0, places=2)
+        # Equal-weight default sums to 100.00%
+        self.assertAlmostEqual(res["target_sum"], 100.0, places=2)
+        self.assertTrue(res["target_valid"])
+
+    def test_rebalancing_math_top5_and_target_persistence(self):
+        combined_rows = [
+            {"symbol": "HDFCBANK", "shares": 10, "invested": 25000.0, "value": 30000.0, "isins": {"INE040A01034"}},
+            {"symbol": "TCS", "shares": 5, "invested": 10000.0, "value": 8000.0, "isins": {"INE467B01029"}},
+            {"symbol": "SUNPHARMA", "shares": 10, "invested": 12000.0, "value": 15000.0, "isins": {"INE044A01036"}},
+            {"symbol": "RELIANCE", "shares": 20, "invested": 40000.0, "value": 47000.0, "isins": {"INE002A01018"}},
+        ]
+        fund_map = {
+            "HDFCBANK": {"sector": "Financial Services"},
+            "TCS": {"sector": "Technology"},
+            "SUNPHARMA": {"sector": "Healthcare"},
+            "RELIANCE": {"sector": "Energy"},
+        }
+        # Total = 100,000
+        # Actual: Financial Services=30%, Technology=8%, Healthcare=15%, Energy=47%
+        custom_targets = {
+            "Financial Services": 20.0,
+            "Technology": 12.0,
+            "Healthcare": 15.0,
+            "Energy": 53.0,
+        }
+
+        res = sector_allocation.build_sector_allocation_data(
+            combined_rows,
+            fund_map=fund_map,
+            mf_stocks_map={},
+            sheet_targets=custom_targets,
+            targets_path=self.targets_path,
+        )
+
+        by_sec = {r["sector"]: r for r in res["sector_rows"]}
+        # Banking/Financial Services: 30% vs 20% -> +10%, Target=20000, Adj=-10000, Reduce
+        self.assertAlmostEqual(by_sec["Financial Services"]["diff_pct"], 10.0, places=2)
+        self.assertAlmostEqual(by_sec["Financial Services"]["target_value"], 20000.0, places=2)
+        self.assertAlmostEqual(by_sec["Financial Services"]["adjustment"], -10000.0, places=2)
+        self.assertEqual(by_sec["Financial Services"]["action"], "Reduce")
+
+        # IT/Technology: 8% vs 12% -> -4%, Target=12000, Adj=+4000, Increase
+        self.assertAlmostEqual(by_sec["Technology"]["diff_pct"], -4.0, places=2)
+        self.assertAlmostEqual(by_sec["Technology"]["target_value"], 12000.0, places=2)
+        self.assertAlmostEqual(by_sec["Technology"]["adjustment"], 4000.0, places=2)
+        self.assertEqual(by_sec["Technology"]["action"], "Increase")
+
+        # Healthcare: 15% vs 15% -> 0%, Adj=0, Maintain
+        self.assertAlmostEqual(by_sec["Healthcare"]["diff_pct"], 0.0, places=2)
+        self.assertAlmostEqual(by_sec["Healthcare"]["adjustment"], 0.0, places=2)
+        self.assertEqual(by_sec["Healthcare"]["action"], "Maintain")
+
+        # Saved to JSON automatically; verify loading without sheet_targets preserves custom targets
+        res2 = sector_allocation.build_sector_allocation_data(
+            combined_rows,
+            fund_map=fund_map,
+            mf_stocks_map={},
+            sheet_targets=None,
+            targets_path=self.targets_path,
+        )
+        by_sec2 = {r["sector"]: r for r in res2["sector_rows"]}
+        self.assertAlmostEqual(by_sec2["Financial Services"]["target_pct"], 20.0, places=2)
+
+        # Reset to Default -> Equal weight (25% each across 4 sectors, summing to 100%)
+        res_reset = sector_allocation.build_sector_allocation_data(
+            combined_rows,
+            fund_map=fund_map,
+            mf_stocks_map={},
+            reset_requested=True,
+            targets_path=self.targets_path,
+        )
+        self.assertTrue(res_reset["did_reset"])
+        self.assertAlmostEqual(res_reset["target_sum"], 100.0, places=2)
+        for r in res_reset["sector_rows"]:
+            self.assertAlmostEqual(r["target_pct"], 25.0, places=2)
+
+    def test_equal_weight_sums_to_100_for_odd_counts(self):
+        for n in (1, 3, 7, 11, 13):
+            sectors = [f"Sector {i}" for i in range(n)]
+            t = sector_allocation.compute_equal_weight_targets(sectors)
+            self.assertAlmostEqual(sum(t.values()), 100.0, places=2)
+
+    def test_extract_targets_from_sheet_and_reset_flag(self):
+        rows = [
+            ["Portfolio Scope", "Total Invested (₹)", "Total Market Value (₹)", "Total P&L (₹)", "Total P&L (%)", "Active Sectors", "Target Sum Check", "Reset Targets to Default?"],
+            ["Stocks + ETFs", 100, 110, 10, 10, 2, "OK", "TRUE"],
+            [],
+            sector_allocation.SECTOR_TABLE_HEADERS,
+            ["Financial Services", 5, 50000, 60000, "=D5-C5", "=E5/C5", 60.0, "35.5%", 24.5, 35500, -24500, "", "Reduce"],
+            ["Technology", 3, 40000, 40000, "=D6-C6", "=E6/C6", 40.0, "64.5", -24.5, 64500, 24500, "", "Increase"],
+            ["TOTAL", 8, 90000, 100000, 10000, 11.1, 100.0, 100.0, 0.0, 100000, 0.0, "", "Balanced"],
+        ]
+        targets, reset_req = sector_allocation.extract_targets_from_sheet(rows)
+        self.assertTrue(reset_req)
+        self.assertEqual(targets, {"Financial Services": 35.5, "Technology": 64.5})
+
+
+class TestPortfolioTabIntegration(unittest.TestCase):
+
+    def test_write_portfolio_includes_all_7_sections_and_charts_and_read_symbols_safe(self):
+        mock_sh = MagicMock()
+        mock_ws = MagicMock()
+        mock_ws.id = 42
+        mock_ws.get_all_values.return_value = []
+        mock_sh.worksheet.return_value = mock_ws
+        mock_sh.fetch_sheet_metadata.return_value = {
+            "sheets": [{
+                "properties": {"sheetId": 42},
+                "conditionalFormats": [{"ranges": []}],
+                "charts": [{"chartId": 999}],
+            }]
+        }
+
+        combined = [
+            {
+                "symbol": "HDFCBANK", "shares": 10.0, "avg_buy": 1500.0, "cmp": 1700.0,
+                "invested": 15000.0, "value": 17000.0, "pnl": 2000.0, "not_gt_5pct": 50.0,
+                "xirr": 12.0, "return_pct": 13.33, "wt_pct": 50.0, "mcap_cr": 1200000.0,
+                "sl_price": 1395.0, "target": 1800.0, "buy_more": 1350.0, "signal": "HOLD",
+                "isins": {"INE040A01034"}, "investment_source": "SELF",
+            },
+            {
+                "symbol": "TCS", "shares": 5.0, "avg_buy": 3200.0, "cmp": 3400.0,
+                "invested": 16000.0, "value": 17000.0, "pnl": 1000.0, "not_gt_5pct": 50.0,
+                "xirr": 10.0, "return_pct": 6.25, "wt_pct": 50.0, "mcap_cr": 1400000.0,
+                "sl_price": 2976.0, "target": 3840.0, "buy_more": 2880.0, "signal": "HOLD",
+                "isins": {"INE467B01029"}, "investment_source": "SELF",
+            },
+        ]
+        fund_map = {
+            "HDFCBANK": {"sector": "Financial Services"},
+            "TCS": {"sector": "Technology"},
+        }
+        portfolio_dict = {"combined": combined, "groww": [], "zerodha": [], "portfolio_xirr": 11.0}
+
+        captured_updates = []
+        captured_reqs = []
+
+        with tempfile.TemporaryDirectory() as tmpdir, \
+             patch.object(sector_allocation, "SECTOR_TARGETS_FILE", os.path.join(tmpdir, "targets.json")), \
+             patch("sheet_writer.clear_sheet_safe"), \
+             patch("sheet_writer.update_sheet_safe", side_effect=lambda ws, cell, data, **kw: captured_updates.append((data, kw))), \
+             patch("sheet_writer.batch_update_safe", side_effect=lambda sh, reqs: captured_reqs.extend(reqs)):
+            portfolio_builder.write_portfolio(
+                mock_sh, portfolio_dict, tab_name="Portfolio", fund_map=fund_map
+            )
+
+        self.assertEqual(len(captured_updates), 1)
+        all_data, kw = captured_updates[0]
+        self.assertEqual(kw.get("value_input_option"), "USER_ENTERED")
+        self.assertEqual(all_data[0], PORTFOLIO_COLUMNS)
+
+        flat_text = "\n".join(" ".join(str(c) for c in row) for row in all_data)
+        self.assertIn("SECTOR ALLOCATION & PORTFOLIO REBALANCING DASHBOARD", flat_text)
+        self.assertIn("Total Market Value (₹)", flat_text)
+        self.assertIn("TOP 5 OVERWEIGHT SECTORS", flat_text)
+        self.assertIn("TOP 5 UNDERWEIGHT SECTORS", flat_text)
+        self.assertIn("SECTOR DRILL-DOWN", flat_text)
+        self.assertIn("DETAILED HOLDINGS BY SECTOR", flat_text)
+
+        # Old chart deleted and 2 new charts (Donut + Grouped Bar) created
+        del_objs = [r["deleteEmbeddedObject"]["objectId"] for r in captured_reqs if "deleteEmbeddedObject" in r]
+        self.assertEqual(del_objs, [999])
+        add_charts = [r["addChart"]["chart"]["spec"] for r in captured_reqs if "addChart" in r]
+        self.assertEqual(len(add_charts), 2)
+        self.assertIn("pieChart", add_charts[0])
+        self.assertEqual(add_charts[0]["pieChart"]["pieHole"], 0.45)
+        self.assertIn("basicChart", add_charts[1])
+        self.assertEqual(add_charts[1]["basicChart"]["chartType"], "BAR")
+        # Verify domain and series startRowIndex match when headerCount == 1
+        dom_src = add_charts[1]["basicChart"]["domains"][0]["domain"]["sourceRange"]["sources"][0]
+        ser_src = add_charts[1]["basicChart"]["series"][0]["series"]["sourceRange"]["sources"][0]
+        self.assertEqual(dom_src["startRowIndex"], ser_src["startRowIndex"])
+        self.assertEqual(dom_src["endRowIndex"], ser_src["endRowIndex"])
+
+        # Verify read_symbols(sh) stops at COMBINED TOTAL and ignores sector/holdings rows below
+        mock_ws.get_all_values.return_value = all_data
+        syms = portfolio_builder.read_symbols(mock_sh)
+        self.assertEqual(syms, ["HDFCBANK", "TCS"])
+
+
+if __name__ == "__main__":
+    unittest.main()
