@@ -18,7 +18,7 @@ Guarantees:
   underlying holdings data is cached (zero double-counting)
 - Places stocks lacking reliable sector metadata into "Unclassified" (never guesses)
 - Supports persisted, editable Target Allocation % (summing to 100%) with Reset to Default
-  (equal weight across active sectors)
+  (concentrated macro-driven model allocation across active sectors)
 """
 
 import os
@@ -35,7 +35,21 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(HERE)
 SECTOR_TARGETS_FILE = os.path.join(REPO_ROOT, "data", "sector_targets.json")
 
-REBALANCE_TOLERANCE_PCT = 0.5  # Within +/-0.5% of target => "Maintain" (Neutral)
+REBALANCE_TOLERANCE_PCT = 3.0  # Within +/-3.0% of target => "Maintain" (Neutral)
+
+DEFAULT_SECTOR_TARGETS = {
+    "Financial Services": 32.00,
+    "Technology": 18.00,
+    "Consumer Defensive": 12.00,
+    "Consumer Cyclical": 10.00,
+    "Healthcare": 10.00,
+    "Gold & Silver ETFs": 7.00,
+    "Industrials": 5.00,
+    "Basic Materials": 3.00,
+    "Energy": 2.00,
+    "Utilities": 1.00,
+    "Communication Services": 0.00,
+}
 
 GOLD_SILVER_ETF_SYMBOLS = {
     "GOLDBEES", "SILVERBEES", "GOLDCASE", "GOLD1", "GOLDIETF", "SILVERIETF",
@@ -251,8 +265,8 @@ def load_mf_portfolio_data(imports_dir: str = "data/imports", brokers: Tuple[str
 
 def compute_equal_weight_targets(sectors: List[str]) -> Dict[str, float]:
     """
-    Compute non-hardcoded default target percentages: equal weight across all
-    active sectors, adjusted on the first sector so total equals 100.00% exactly.
+    Compute equal-weight target percentages across all active sectors,
+    adjusted on the first sector so total equals 100.00% exactly.
     """
     unique_sectors = [s for s in dict.fromkeys(sectors) if s]
     n = len(unique_sectors)
@@ -262,6 +276,32 @@ def compute_equal_weight_targets(sectors: List[str]) -> Dict[str, float]:
     targets = {sec: base for sec in unique_sectors}
     remainder = round(100.0 - base * (n - 1), 2)
     targets[unique_sectors[0]] = remainder
+    return targets
+
+
+def compute_default_targets(sectors: List[str]) -> Dict[str, float]:
+    """
+    Compute default concentrated macro-driven target percentages using
+    DEFAULT_SECTOR_TARGETS (summing to 100.00%). Scales proportionally if only
+    a subset of model sectors is active, and falls back to equal weight for
+    unrecognized sector sets.
+    """
+    unique_sectors = [s for s in dict.fromkeys(sectors) if s]
+    if not unique_sectors:
+        return {}
+
+    raw_weights = {s: float(DEFAULT_SECTOR_TARGETS.get(s, 0.0)) for s in unique_sectors}
+    raw_sum = round(sum(raw_weights.values()), 4)
+    if raw_sum <= 0:
+        return compute_equal_weight_targets(unique_sectors)
+
+    if abs(raw_sum - 100.0) <= 1e-4:
+        return {s: round(w, 2) for s, w in raw_weights.items()}
+
+    targets = {s: round((w / raw_sum) * 100.0, 2) for s, w in raw_weights.items()}
+    lead_sec = max(unique_sectors, key=lambda s: raw_weights[s])
+    other_sum = sum(v for k, v in targets.items() if k != lead_sec)
+    targets[lead_sec] = round(100.0 - other_sum, 2)
     return targets
 
 
@@ -366,18 +406,18 @@ def resolve_target_allocations(
     targets_path: Optional[str] = None,
 ) -> Tuple[Dict[str, float], bool]:
     """
-    Resolve final target allocations without hardcoding:
-    1. If reset_requested: compute equal weight across active sectors (sum = 100%) and save.
+    Resolve final target allocations:
+    1. If reset_requested: compute default model targets across active sectors (sum = 100%) and save.
     2. Else if sheet_targets has values for active sectors: use them (new sectors -> 0.0) and save.
     3. Else if saved JSON file has values: use them (new sectors -> 0.0).
-    4. Else (first initialization): compute equal weight across active sectors (sum = 100%) and save.
+    4. Else (first initialization): compute default model targets across active sectors (sum = 100%) and save.
     """
     active = [s for s in dict.fromkeys(sectors) if s]
     if not active:
         return {}, False
 
     if reset_requested:
-        defaults = compute_equal_weight_targets(active)
+        defaults = compute_default_targets(active)
         save_targets(defaults, targets_path)
         return defaults, True
 
@@ -392,7 +432,7 @@ def resolve_target_allocations(
         resolved = {s: round(float(saved.get(s, 0.0)), 2) for s in active}
         return resolved, False
 
-    defaults = compute_equal_weight_targets(active)
+    defaults = compute_default_targets(active)
     save_targets(defaults, targets_path)
     return defaults, False
 
@@ -571,10 +611,10 @@ def build_sector_allocation_data(
         adj = round(target_val - val, 2)
 
         if diff_pct > REBALANCE_TOLERANCE_PCT:
-            action = f"Reduce ({abs(diff_pct):.2f}%)"
+            action = f"Trim on Rallies ({round(diff_pct, 2):.2f}%)"
             status = "Overweight"
         elif diff_pct < -REBALANCE_TOLERANCE_PCT:
-            action = f"Increase ({abs(diff_pct):.2f}%)"
+            action = f"Accumulate on Dips ({round(abs(diff_pct), 2):.2f}%)"
             status = "Underweight"
         else:
             action = "Maintain"
@@ -741,7 +781,7 @@ def append_sector_dashboard_rows(all_data: list, sector_data: dict, num_cols: in
             f"=$D${sec_tot_1}*(H{r1}/100)",
             f"=J{r1}-D{r1}",
             f'=SPARKLINE(G{r1},{{"charttype","bar";"max",MAX($G${sec_start_1}:$H${sec_end_1},1);"color1",IF(I{r1}>{REBALANCE_TOLERANCE_PCT},"#c62828",IF(I{r1}<-{REBALANCE_TOLERANCE_PCT},"#0b8043","#5f6368"))}})',
-            f'=IF(I{r1}>{REBALANCE_TOLERANCE_PCT},"Reduce ("&TEXT(ABS(I{r1}),"0.00")&"%)",IF(I{r1}<-{REBALANCE_TOLERANCE_PCT},"Increase ("&TEXT(ABS(I{r1}),"0.00")&"%)","Maintain"))',
+            f'=IF(I{r1}>{REBALANCE_TOLERANCE_PCT},"Trim on Rallies ("&TEXT(I{r1},"0.00")&"%)",IF(I{r1}<-{REBALANCE_TOLERANCE_PCT},"Accumulate on Dips ("&TEXT(ABS(I{r1}),"0.00")&"%)","Maintain"))',
         ]
         rn = len(all_data)
         all_data.append(pad(row))
@@ -802,8 +842,8 @@ def append_sector_dashboard_rows(all_data: list, sector_data: dict, num_cols: in
     top_banner_idx = len(all_data)
     meta["subbanner_rows"].append((top_banner_idx, 12))
     top_banner = [""] * 12
-    top_banner[0] = "TOP 5 OVERWEIGHT SECTORS (Reduce / Trim)"
-    top_banner[6] = "TOP 5 UNDERWEIGHT SECTORS (Increase / Invest)"
+    top_banner[0] = "TOP 5 OVERWEIGHT SECTORS (Trim on Rallies)"
+    top_banner[6] = "TOP 5 UNDERWEIGHT SECTORS (Accumulate on Dips)"
     all_data.append(pad(top_banner))
 
     top_hdr_idx = len(all_data)
@@ -1073,7 +1113,7 @@ def get_sector_dashboard_format_reqs(ws_id: int, meta: dict, num_cols: int) -> l
                 },
                 "rule": {
                     "condition": {"type": "BOOLEAN"},
-                    "inputMessage": "Tick to reset Target Alloc % to equal weight on next update",
+                    "inputMessage": "Tick to reset Target Alloc % to default model targets on next update",
                     "showCustomUi": True,
                 },
             }
@@ -1165,7 +1205,7 @@ def get_sector_dashboard_format_reqs(ws_id: int, meta: dict, num_cols: int) -> l
                     "rule": {
                         "ranges": [col_range],
                         "booleanRule": {
-                            "condition": {"type": "TEXT_CONTAINS", "values": [{"userEnteredValue": "Reduce"}]},
+                            "condition": {"type": "TEXT_CONTAINS", "values": [{"userEnteredValue": "Trim"}]},
                             "format": {"backgroundColor": sheet_formatter.hex_rgb("fde9d9"), "textFormat": {"foregroundColor": sheet_formatter.hex_rgb("c62828"), "bold": True}},
                         },
                     },
@@ -1177,7 +1217,7 @@ def get_sector_dashboard_format_reqs(ws_id: int, meta: dict, num_cols: int) -> l
                     "rule": {
                         "ranges": [col_range],
                         "booleanRule": {
-                            "condition": {"type": "TEXT_CONTAINS", "values": [{"userEnteredValue": "Increase"}]},
+                            "condition": {"type": "TEXT_CONTAINS", "values": [{"userEnteredValue": "Accumulate"}]},
                             "format": {"backgroundColor": sheet_formatter.hex_rgb("d9ead3"), "textFormat": {"foregroundColor": sheet_formatter.hex_rgb("0b8043"), "bold": True}},
                         },
                     },

@@ -169,17 +169,17 @@ class TestSectorAllocationEngine(unittest.TestCase):
         )
 
         by_sec = {r["sector"]: r for r in res["sector_rows"]}
-        # Banking/Financial Services: 30% vs 20% -> +10%, Target=20000, Adj=-10000, Reduce (10.00%)
+        # Banking/Financial Services: 30% vs 20% -> +10%, Target=20000, Adj=-10000, Trim on Rallies (10.00%)
         self.assertAlmostEqual(by_sec["Financial Services"]["diff_pct"], 10.0, places=2)
         self.assertAlmostEqual(by_sec["Financial Services"]["target_value"], 20000.0, places=2)
         self.assertAlmostEqual(by_sec["Financial Services"]["adjustment"], -10000.0, places=2)
-        self.assertEqual(by_sec["Financial Services"]["action"], "Reduce (10.00%)")
+        self.assertEqual(by_sec["Financial Services"]["action"], "Trim on Rallies (10.00%)")
 
-        # IT/Technology: 8% vs 12% -> -4%, Target=12000, Adj=+4000, Increase (4.00%)
+        # IT/Technology: 8% vs 12% -> -4%, Target=12000, Adj=+4000, Accumulate on Dips (4.00%)
         self.assertAlmostEqual(by_sec["Technology"]["diff_pct"], -4.0, places=2)
         self.assertAlmostEqual(by_sec["Technology"]["target_value"], 12000.0, places=2)
         self.assertAlmostEqual(by_sec["Technology"]["adjustment"], 4000.0, places=2)
-        self.assertEqual(by_sec["Technology"]["action"], "Increase (4.00%)")
+        self.assertEqual(by_sec["Technology"]["action"], "Accumulate on Dips (4.00%)")
 
         # Healthcare: 15% vs 15% -> 0%, Adj=0, Maintain
         self.assertAlmostEqual(by_sec["Healthcare"]["diff_pct"], 0.0, places=2)
@@ -197,7 +197,7 @@ class TestSectorAllocationEngine(unittest.TestCase):
         by_sec2 = {r["sector"]: r for r in res2["sector_rows"]}
         self.assertAlmostEqual(by_sec2["Financial Services"]["target_pct"], 20.0, places=2)
 
-        # Reset to Default -> Equal weight (25% each across 4 sectors, summing to 100%)
+        # Reset to Default -> Concentrated model weights normalized for active sectors, summing to 100%
         res_reset = sector_allocation.build_sector_allocation_data(
             combined_rows,
             fund_map=fund_map,
@@ -207,8 +207,46 @@ class TestSectorAllocationEngine(unittest.TestCase):
         )
         self.assertTrue(res_reset["did_reset"])
         self.assertAlmostEqual(res_reset["target_sum"], 100.0, places=2)
-        for r in res_reset["sector_rows"]:
-            self.assertAlmostEqual(r["target_pct"], 25.0, places=2)
+        by_reset = {r["sector"]: r for r in res_reset["sector_rows"]}
+        # Model weights: Fin=32, Tech=18, Health=10, Energy=2 (sum=62) -> normalized to 100%
+        self.assertGreater(by_reset["Financial Services"]["target_pct"], by_reset["Technology"]["target_pct"])
+        self.assertGreater(by_reset["Technology"]["target_pct"], by_reset["Healthcare"]["target_pct"])
+        self.assertGreater(by_reset["Healthcare"]["target_pct"], by_reset["Energy"]["target_pct"])
+
+    def test_concentrated_default_targets_and_tolerance_band(self):
+        # Verify exact 11-sector concentrated macro-driven model sums to 100.00%
+        all_11 = list(sector_allocation.DEFAULT_SECTOR_TARGETS.keys())
+        defaults = sector_allocation.compute_default_targets(all_11)
+        self.assertAlmostEqual(sum(defaults.values()), 100.0, places=2)
+        self.assertEqual(defaults["Financial Services"], 32.0)
+        self.assertEqual(defaults["Technology"], 18.0)
+        self.assertEqual(defaults["Communication Services"], 0.0)
+
+        # Verify +/-3.0% tolerance band boundary behavior
+        rows = [
+            {"symbol": "A", "shares": 1, "invested": 35.0, "value": 35.0, "isins": {"INE001A01001"}},  # 35% vs 32% => +3.0% (Maintain)
+            {"symbol": "B", "shares": 1, "invested": 15.0, "value": 15.0, "isins": {"INE002A01001"}},  # 15% vs 18% => -3.0% (Maintain)
+            {"symbol": "C", "shares": 1, "invested": 8.0, "value": 8.0, "isins": {"INE003A01001"}},    # 8% vs 12% => -4.0% (Accumulate)
+            {"symbol": "D", "shares": 1, "invested": 42.0, "value": 42.0, "isins": {"INE004A01001"}},  # 42% vs 38% => +4.0% (Trim)
+        ]
+        fmap = {
+            "A": {"sector": "Financial Services"},
+            "B": {"sector": "Technology"},
+            "C": {"sector": "Consumer Defensive"},
+            "D": {"sector": "Healthcare"},
+        }
+        res = sector_allocation.build_sector_allocation_data(
+            rows,
+            fund_map=fmap,
+            mf_stocks_map={},
+            sheet_targets={"Financial Services": 32.0, "Technology": 18.0, "Consumer Defensive": 12.0, "Healthcare": 38.0},
+            targets_path=self.targets_path,
+        )
+        by_sec = {r["sector"]: r for r in res["sector_rows"]}
+        self.assertEqual(by_sec["Financial Services"]["action"], "Maintain")
+        self.assertEqual(by_sec["Technology"]["action"], "Maintain")
+        self.assertEqual(by_sec["Consumer Defensive"]["action"], "Accumulate on Dips (4.00%)")
+        self.assertEqual(by_sec["Healthcare"]["action"], "Trim on Rallies (4.00%)")
 
     def test_equal_weight_sums_to_100_for_odd_counts(self):
         for n in (1, 3, 7, 11, 13):
@@ -295,8 +333,17 @@ class TestPortfolioTabIntegration(unittest.TestCase):
         self.assertIn("TOP 5 UNDERWEIGHT SECTORS", flat_text)
         self.assertIn("SECTOR DRILL-DOWN", flat_text)
         self.assertIn("DETAILED HOLDINGS BY SECTOR", flat_text)
-        self.assertIn('"Reduce ("&TEXT(ABS(I', flat_text)
-        self.assertIn('"Increase ("&TEXT(ABS(I', flat_text)
+        self.assertIn('"Trim on Rallies ("&TEXT(I', flat_text)
+        self.assertIn('"Accumulate on Dips ("&TEXT(ABS(I', flat_text)
+
+        cf_terms = [
+            r["addConditionalFormatRule"]["rule"]["booleanRule"]["condition"].get("values", [{}])[0].get("userEnteredValue")
+            for r in captured_reqs
+            if "addConditionalFormatRule" in r and "booleanRule" in r["addConditionalFormatRule"]["rule"]
+        ]
+        self.assertIn("Trim", cf_terms)
+        self.assertIn("Accumulate", cf_terms)
+        self.assertIn("Maintain", cf_terms)
 
         # Old chart deleted and 2 new charts (Donut + Grouped Bar) created
         del_objs = [r["deleteEmbeddedObject"]["objectId"] for r in captured_reqs if "deleteEmbeddedObject" in r]
