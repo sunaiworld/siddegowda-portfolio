@@ -2,12 +2,14 @@
 from unittest.mock import MagicMock, patch
 import sys
 import os
+import tempfile
 from datetime import date, timedelta
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src")))
 
 from config import PORTFOLIO_COLUMNS, SYMBOL_COL
 import portfolio_builder
+import sector_allocation
 import sheet_formatter
 
 
@@ -108,7 +110,9 @@ class TestPortfolioFormattingUpdate(unittest.TestCase):
         captured_updates = []
         captured_reqs = []
 
-        with patch("sheet_writer.clear_sheet_safe"), \
+        with tempfile.TemporaryDirectory() as tmpdir, \
+             patch.object(sector_allocation, "SECTOR_TARGETS_FILE", os.path.join(tmpdir, "sector_targets.json")), \
+             patch("sheet_writer.clear_sheet_safe"), \
              patch("sheet_writer.update_sheet_safe", side_effect=lambda ws, cell, data, **kw: captured_updates.append(data)), \
              patch("sheet_writer.batch_update_safe", side_effect=lambda sh, reqs: captured_reqs.extend(reqs)):
             portfolio_builder.write_portfolio(mock_sh, portfolio_dict, tab_name="Portfolio")
@@ -257,7 +261,9 @@ class TestPortfolioFormattingUpdate(unittest.TestCase):
         }]
         pdict = {"combined": sample, "portfolio_xirr": 10.0}
         captured = []
-        with patch("sheet_writer.clear_sheet_safe"), \
+        with tempfile.TemporaryDirectory() as tmpdir, \
+             patch.object(sector_allocation, "SECTOR_TARGETS_FILE", os.path.join(tmpdir, "sector_targets.json")), \
+             patch("sheet_writer.clear_sheet_safe"), \
              patch("sheet_writer.update_sheet_safe", side_effect=lambda ws, cell, data, **kw: captured.append(data)), \
              patch("sheet_writer.batch_update_safe"):
             portfolio_builder.write_portfolio(mock_sh, pdict, tab_name="Portfolio")

@@ -60,11 +60,12 @@ class TestSectorAllocationEngine(unittest.TestCase):
             ("Unclassified", "Direct Stock"),
         )
 
-    def test_mf_lookthrough_no_double_counting_and_unique_company_count(self):
+    def test_mf_lookthrough_excludes_unallocated_and_equity_etfs(self):
         combined_rows = [
             {"symbol": "FORTIS", "shares": 10, "invested": 5000.0, "value": 6000.0, "isins": {"INE061F01013"}, "investment_source": "SELF"},
             {"symbol": "HDFCBANK", "shares": 10, "invested": 10000.0, "value": 14000.0, "isins": {"INE040A01034"}, "investment_source": "SELF"},
             {"symbol": "GOLDBEES", "shares": 100, "invested": 5000.0, "value": 6000.0, "isins": {"INF204KB17I5"}, "investment_source": "ETF"},
+            {"symbol": "NIFTYBEES", "shares": 50, "invested": 10000.0, "value": 12000.0, "isins": {"INF204KB14I2"}, "investment_source": "ETF"},
         ]
         fund_map = {
             "FORTIS": {"sector": "Healthcare", "shortName": "Fortis Healthcare Ltd"},
@@ -109,25 +110,30 @@ class TestSectorAllocationEngine(unittest.TestCase):
             targets_path=self.targets_path,
         )
 
-        # Total portfolio value: 6000 + 14000 + 6000 + 12000 + 12000 = 50000
-        self.assertAlmostEqual(res["total_value"], 50000.0, places=2)
-        self.assertAlmostEqual(res["total_invested"], 40000.0, places=2)
+        # Total dashboard value excludes Equity ETFs (12000) & MF Unallocated (18000):
+        # 6000 + 14000 + 6000 + 0.50*12000 = 32000
+        self.assertAlmostEqual(res["total_value"], 32000.0, places=2)
+        self.assertAlmostEqual(res["total_invested"], 25000.0, places=2)
 
         by_sec = {r["sector"]: r for r in res["sector_rows"]}
-        # Healthcare = 6000 (direct FORTIS) + 0.25*12000 (MF look-through FORTIS) = 9000, but 1 unique company (FORTIS)
+        self.assertNotIn("Mutual Funds (Unallocated)", by_sec)
+        self.assertNotIn("Equity ETFs", by_sec)
+        # Healthcare = 6000 (direct FORTIS) + 0.25*12000 (MF look-through FORTIS) = 9000, 1 unique company
         self.assertAlmostEqual(by_sec["Healthcare"]["value"], 9000.0, places=2)
         self.assertEqual(by_sec["Healthcare"]["company_count"], 1)
         # Technology = 0.25*12000 (MF look-through INFY) = 3000
         self.assertAlmostEqual(by_sec["Technology"]["value"], 3000.0, places=2)
-        # Mutual Funds (Unallocated) = 0.50*12000 (residual) + 12000 (uncached MF) = 18000
-        self.assertAlmostEqual(by_sec["Mutual Funds (Unallocated)"]["value"], 18000.0, places=2)
         # Gold & Silver ETFs = 6000
         self.assertAlmostEqual(by_sec["Gold & Silver ETFs"]["value"], 6000.0, places=2)
         # Financial Services = 14000
         self.assertAlmostEqual(by_sec["Financial Services"]["value"], 14000.0, places=2)
 
-        # Zero double-counting: sum of sector values == exact total_value
-        self.assertAlmostEqual(sum(r["value"] for r in res["sector_rows"]), 50000.0, places=2)
+        # Sum of active dashboard sector values == total_value
+        self.assertAlmostEqual(sum(r["value"] for r in res["sector_rows"]), 32000.0, places=2)
+        # Detailed holdings also omit excluded categories
+        detailed_sectors = {h["sector"] for h in res["detailed_holdings"]}
+        self.assertNotIn("Mutual Funds (Unallocated)", detailed_sectors)
+        self.assertNotIn("Equity ETFs", detailed_sectors)
         # Equal-weight default sums to 100.00%
         self.assertAlmostEqual(res["target_sum"], 100.0, places=2)
         self.assertTrue(res["target_valid"])
@@ -163,17 +169,17 @@ class TestSectorAllocationEngine(unittest.TestCase):
         )
 
         by_sec = {r["sector"]: r for r in res["sector_rows"]}
-        # Banking/Financial Services: 30% vs 20% -> +10%, Target=20000, Adj=-10000, Reduce
+        # Banking/Financial Services: 30% vs 20% -> +10%, Target=20000, Adj=-10000, Reduce (10.00%)
         self.assertAlmostEqual(by_sec["Financial Services"]["diff_pct"], 10.0, places=2)
         self.assertAlmostEqual(by_sec["Financial Services"]["target_value"], 20000.0, places=2)
         self.assertAlmostEqual(by_sec["Financial Services"]["adjustment"], -10000.0, places=2)
-        self.assertEqual(by_sec["Financial Services"]["action"], "Reduce")
+        self.assertEqual(by_sec["Financial Services"]["action"], "Reduce (10.00%)")
 
-        # IT/Technology: 8% vs 12% -> -4%, Target=12000, Adj=+4000, Increase
+        # IT/Technology: 8% vs 12% -> -4%, Target=12000, Adj=+4000, Increase (4.00%)
         self.assertAlmostEqual(by_sec["Technology"]["diff_pct"], -4.0, places=2)
         self.assertAlmostEqual(by_sec["Technology"]["target_value"], 12000.0, places=2)
         self.assertAlmostEqual(by_sec["Technology"]["adjustment"], 4000.0, places=2)
-        self.assertEqual(by_sec["Technology"]["action"], "Increase")
+        self.assertEqual(by_sec["Technology"]["action"], "Increase (4.00%)")
 
         # Healthcare: 15% vs 15% -> 0%, Adj=0, Maintain
         self.assertAlmostEqual(by_sec["Healthcare"]["diff_pct"], 0.0, places=2)
@@ -216,8 +222,10 @@ class TestSectorAllocationEngine(unittest.TestCase):
             ["Stocks + ETFs", 100, 110, 10, 10, 2, "OK", "TRUE"],
             [],
             sector_allocation.SECTOR_TABLE_HEADERS,
-            ["Financial Services", 5, 50000, 60000, "=D5-C5", "=E5/C5", 60.0, "35.5%", 24.5, 35500, -24500, "", "Reduce"],
-            ["Technology", 3, 40000, 40000, "=D6-C6", "=E6/C6", 40.0, "64.5", -24.5, 64500, 24500, "", "Increase"],
+            ["Mutual Funds (Unallocated)", 10, 10000, 12000, "=D5-C5", "=E5/C5", 10.0, "10.0%", 0.0, 12000, 0, "", "Maintain"],
+            ["Equity ETFs", 2, 10000, 12000, "=D6-C6", "=E6/C6", 10.0, "10.0%", 0.0, 12000, 0, "", "Maintain"],
+            ["Financial Services", 5, 50000, 60000, "=D7-C7", "=E7/C7", 60.0, "35.5%", 24.5, 35500, -24500, "", "Reduce (24.50%)"],
+            ["Technology", 3, 40000, 40000, "=D8-C8", "=E8/C8", 40.0, "64.5", -24.5, 64500, 24500, "", "Increase (24.50%)"],
             ["TOTAL", 8, 90000, 100000, 10000, 11.1, 100.0, 100.0, 0.0, 100000, 0.0, "", "Balanced"],
         ]
         targets, reset_req = sector_allocation.extract_targets_from_sheet(rows)
@@ -287,6 +295,8 @@ class TestPortfolioTabIntegration(unittest.TestCase):
         self.assertIn("TOP 5 UNDERWEIGHT SECTORS", flat_text)
         self.assertIn("SECTOR DRILL-DOWN", flat_text)
         self.assertIn("DETAILED HOLDINGS BY SECTOR", flat_text)
+        self.assertIn('"Reduce ("&TEXT(ABS(I', flat_text)
+        self.assertIn('"Increase ("&TEXT(ABS(I', flat_text)
 
         # Old chart deleted and 2 new charts (Donut + Grouped Bar) created
         del_objs = [r["deleteEmbeddedObject"]["objectId"] for r in captured_reqs if "deleteEmbeddedObject" in r]

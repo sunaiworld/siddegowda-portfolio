@@ -11,11 +11,11 @@ Reuses existing portfolio data sources and calculations:
 
 Guarantees:
 - Uses actual current market values (not purchase costs) for allocation weights
-- Separates Gold & Silver ETFs, Equity ETFs, REITs/InvITs, and Unallocated Mutual Funds
-  from ordinary company sectors
+- Separates Gold & Silver ETFs and REITs/InvITs from ordinary company sectors
+- Excludes "Equity ETFs" and "Mutual Funds (Unallocated)" from the Sector Allocation
+  & Portfolio Rebalancing Dashboard
 - Applies look-through sector exposure for diversified Mutual Funds where reliable
-  underlying holdings data is cached, attributing only the uncovered remainder to
-  "Mutual Funds (Unallocated)" — zero double-counting
+  underlying holdings data is cached (zero double-counting)
 - Places stocks lacking reliable sector metadata into "Unclassified" (never guesses)
 - Supports persisted, editable Target Allocation % (summing to 100%) with Reset to Default
   (equal weight across active sectors)
@@ -56,6 +56,11 @@ NON_COMPANY_CATEGORIES = {
     "REITs & InvITs",
     "Mutual Funds (Unallocated)",
     "Unclassified",
+}
+
+EXCLUDED_DASHBOARD_CATEGORIES = {
+    "Equity ETFs",
+    "Mutual Funds (Unallocated)",
 }
 
 SECTOR_TABLE_HEADERS = [
@@ -340,6 +345,8 @@ def extract_targets_from_sheet(existing_rows: list) -> Tuple[Dict[str, float], b
             sec = str(row[sec_col]).strip()
             if not sec or sec.upper() in ("TOTAL", "SECTOR TOTAL"):
                 break
+            if sec in EXCLUDED_DASHBOARD_CATEGORIES:
+                continue
             raw_tgt = str(row[tgt_col]).replace("%", "").replace(",", "").strip()
             if raw_tgt != "":
                 try:
@@ -418,8 +425,8 @@ def build_sector_allocation_data(
     Build complete sector allocation, rebalancing metrics, top 5 overweight/underweight,
     and detailed holdings breakdown from existing portfolio data.
 
-    Zero double-counting: every direct holding + every MF holding (decomposed via
-    look-through weights + unallocated residual) reconciles exactly to total value.
+    Excludes Equity ETFs and Mutual Funds (Unallocated) from the dashboard while
+    retaining Mutual Fund look-through exposures mapped to underlying company sectors.
     """
     fmap = {str(k).upper(): v for k, v in (fund_map or {}).items() if isinstance(v, dict)}
     name_lookup = _build_name_sector_lookup(fmap)
@@ -442,6 +449,8 @@ def build_sector_allocation_data(
 
         info = fmap.get(sym, {})
         sector, asset_type = classify_direct_holding(r, info)
+        if sector in EXCLUDED_DASHBOARD_CATEGORIES:
+            continue
         src = str(r.get("investment_source") or "").strip() or "DIRECT"
 
         holding_entries.append({
@@ -464,12 +473,9 @@ def build_sector_allocation_data(
         if val <= 0 and inv <= 0:
             continue
 
-        mf_included = True
         isin = str(mf.get("isin") or "").strip().upper()
         fname = str(mf.get("fund_name") or k).strip()
         short_fname = _shorten_fund_name(fname)
-        broker = str(mf.get("broker") or "MF").strip()
-        units = round(_num(mf.get("total_units")), 3)
 
         # Look up underlying stock holdings (cache may store {"holdings": [...]} or list directly)
         raw_entry = mf_stocks_map.get(isin) or mf_stocks_map.get(fname) or {}
@@ -492,15 +498,18 @@ def build_sector_allocation_data(
             if not stk_sec and s_name:
                 norm_n = mf_stock_overlap.normalize_company_name(s_name)
                 stk_sec = name_lookup.get(norm_n, "")
-            if stk_sec and stk_sec.lower() not in ("unknown", "etf", "etfs"):
+            if (
+                stk_sec
+                and stk_sec.lower() not in ("unknown", "etf", "etfs")
+                and stk_sec not in EXCLUDED_DASHBOARD_CATEGORIES
+            ):
                 valid_stocks.append((stk_sec, c_sym or s_name, s_name, w))
                 total_w += w
 
         scale = (1.0 / total_w) if total_w > 1.0 else 1.0
-        allocated_w = 0.0
         for stk_sec, stk_sym, stk_name, w in valid_stocks:
             eff_w = w * scale
-            allocated_w += eff_w
+            mf_included = True
             disp_sym = stk_sym if (stk_sym and not stk_sym.isdigit()) else stk_name
             holding_entries.append({
                 "sector": stk_sec,
@@ -511,19 +520,6 @@ def build_sector_allocation_data(
                 "shares": "",
                 "invested": round(inv * eff_w, 2),
                 "value": round(val * eff_w, 2),
-            })
-
-        rem_w = max(0.0, 1.0 - allocated_w)
-        if rem_w > 1e-6:
-            holding_entries.append({
-                "sector": "Mutual Funds (Unallocated)",
-                "symbol": short_fname,
-                "company_key": isin or short_fname,
-                "asset_type": "Mutual Fund" if allocated_w == 0 else "MF Residual",
-                "source": broker,
-                "shares": round(units * rem_w, 3) if allocated_w == 0 else "",
-                "invested": round(inv * rem_w, 2),
-                "value": round(val * rem_w, 2),
             })
 
     # 3. Aggregate by Sector
@@ -575,10 +571,10 @@ def build_sector_allocation_data(
         adj = round(target_val - val, 2)
 
         if diff_pct > REBALANCE_TOLERANCE_PCT:
-            action = "Reduce"
+            action = f"Reduce ({abs(diff_pct):.2f}%)"
             status = "Overweight"
         elif diff_pct < -REBALANCE_TOLERANCE_PCT:
-            action = "Increase"
+            action = f"Increase ({abs(diff_pct):.2f}%)"
             status = "Underweight"
         else:
             action = "Maintain"
@@ -745,7 +741,7 @@ def append_sector_dashboard_rows(all_data: list, sector_data: dict, num_cols: in
             f"=$D${sec_tot_1}*(H{r1}/100)",
             f"=J{r1}-D{r1}",
             f'=SPARKLINE(G{r1},{{"charttype","bar";"max",MAX($G${sec_start_1}:$H${sec_end_1},1);"color1",IF(I{r1}>{REBALANCE_TOLERANCE_PCT},"#c62828",IF(I{r1}<-{REBALANCE_TOLERANCE_PCT},"#0b8043","#5f6368"))}})',
-            f'=IF(I{r1}>{REBALANCE_TOLERANCE_PCT},"Reduce",IF(I{r1}<-{REBALANCE_TOLERANCE_PCT},"Increase","Maintain"))',
+            f'=IF(I{r1}>{REBALANCE_TOLERANCE_PCT},"Reduce ("&TEXT(ABS(I{r1}),"0.00")&"%)",IF(I{r1}<-{REBALANCE_TOLERANCE_PCT},"Increase ("&TEXT(ABS(I{r1}),"0.00")&"%)","Maintain"))',
         ]
         rn = len(all_data)
         all_data.append(pad(row))
@@ -1300,7 +1296,7 @@ def get_sector_chart_reqs(ws_id: int, meta: dict) -> list:
                     "title": "Actual vs Target Sector Allocation (%)",
                     "basicChart": {
                         "chartType": "BAR",
-                        "stackedType": "NONE",
+                        "stackedType": "NOT_STACKED",
                         "legendPosition": "TOP_LEGEND",
                         "axis": [
                             {"position": "BOTTOM_AXIS", "title": "Allocation %"},
