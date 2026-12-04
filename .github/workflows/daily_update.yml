@@ -18,6 +18,14 @@ name: Portfolio Daily Update
 #   The portfolio update is safe to re-run (it rewrites Google Sheets data).
 #   repository_dispatch [sheet_updated] provides near-real-time triggering.
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - "src/**"
+      - "scripts/**"
+      - "data/imports/**"
+      - ".github/workflows/daily_update.yml"
   schedule:
     - cron: "45 10 * * 1-5"
   workflow_dispatch:
