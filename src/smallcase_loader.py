@@ -258,3 +258,154 @@ def generate_smallcase_audit(
             
     log.info(f"Generated smallcase exclusion audit at {txt_path} and {csv_path}")
     return stats
+
+
+def _parse_float(val, default=0.0) -> float:
+    try:
+        cleaned = str(val or "").replace("₹", "").replace("%", "").replace(",", "").strip()
+        return float(cleaned) if cleaned else default
+    except (ValueError, TypeError):
+        return default
+
+
+def _parse_snapshot_date(filename: str) -> str:
+    base = os.path.splitext(os.path.basename(filename))[0]
+    m = re.search(r"(\d{1,2})_(\d{1,2})_(\d{4})$", base)
+    if m:
+        d, mo, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        return f"{y:04d}-{mo:02d}-{d:02d}"
+    m2 = re.search(r"(\d{4})[-_](\d{2})[-_](\d{2})$", base)
+    if m2:
+        return f"{m2.group(1)}-{m2.group(2)}-{m2.group(3)}"
+    return ""
+
+
+def _infer_account_from_path(path: str) -> Tuple[str, str]:
+    p = path.lower()
+    if "zerodha" in p or "sunai" in p:
+        return "Self - Zerodha", "Zerodha"
+    if "groww" in p or "father" in p:
+        return "Dad - Groww", "Groww"
+    return "Combined", "Combined"
+
+
+def load_smallcase_holdings_detailed(imports_dir: str = "data/imports") -> Dict[str, Any]:
+    """
+    Parse every smallcase CSV constituent row including Shares, Current Price,
+    Avg Buy Price, Returns %, Weightage %, account ownership (Self - Zerodha /
+    Dad - Groww), and snapshot date.
+
+    Returns:
+      {
+        "constituents": [ {account, broker, smallcase, snapshot_date, symbol,
+                           company_name, shares, snapshot_cmp, snapshot_avg_buy,
+                           snapshot_return_pct, weight_pct, snapshot_value,
+                           file}, ... ],
+        "smallcase_summaries": [ {account, broker, smallcase, snapshot_date,
+                                  reported_value, reported_invested,
+                                  constituent_count}, ... ]
+      }
+    """
+    root_imports = _resolve_imports_dir(imports_dir)
+    target_dirs = []
+    if os.path.isdir(root_imports):
+        for root, dirs, _ in os.walk(root_imports):
+            for d in dirs:
+                if "smallcase" in d.lower():
+                    full_path = os.path.join(root, d)
+                    if full_path not in target_dirs:
+                        target_dirs.append(full_path)
+
+    constituents = []
+    summaries = []
+
+    for folder in sorted(target_dirs):
+        for f_path in sorted(glob.glob(os.path.join(folder, "*.csv"))):
+            file_name = os.path.basename(f_path)
+            sc_name = parse_smallcase_name(f_path)
+            snap_date = _parse_snapshot_date(f_path)
+            account, broker = _infer_account_from_path(f_path)
+
+            reported_value = 0.0
+            reported_invested = 0.0
+            sc_count = 0
+
+            try:
+                with open(f_path, mode="r", encoding="utf-8-sig") as fp:
+                    rows = list(csv.reader(fp))
+
+                header_idx = None
+                col_map = {}
+                for i, row in enumerate(rows):
+                    if not row or not any(row):
+                        continue
+                    cells = [str(c).strip().lower() for c in row]
+                    if i >= 1 and "current value" in [str(c).strip().lower() for c in rows[i - 1]]:
+                        reported_value = _parse_float(row[0])
+                    if i >= 1 and "current investment" in [str(c).strip().lower() for c in rows[i - 1]]:
+                        reported_invested = _parse_float(row[0])
+
+                    if any(c in ("ticker", "symbol", "tradingsymbol", "trading symbol", "stock symbol") for c in cells):
+                        header_idx = i
+                        for idx, c in enumerate(cells):
+                            if c in ("ticker", "symbol", "tradingsymbol", "trading symbol", "stock symbol"):
+                                col_map["symbol"] = idx
+                            elif c in ("name", "company", "stock name", "company name"):
+                                col_map["name"] = idx
+                            elif "current price" in c:
+                                col_map["cmp"] = idx
+                            elif "avg. buy" in c or "avg buy" in c:
+                                col_map["avg_buy"] = idx
+                            elif "returns" in c:
+                                col_map["returns"] = idx
+                            elif "weightage" in c or "weight" in c:
+                                col_map["weight"] = idx
+                            elif "shares" in c or c in ("qty", "quantity"):
+                                col_map["shares"] = idx
+                        break
+
+                if header_idx is None or "symbol" not in col_map:
+                    continue
+
+                for row in rows[header_idx + 1:]:
+                    if not row or len(row) <= col_map["symbol"]:
+                        continue
+                    sym = normalize_symbol(row[col_map["symbol"]])
+                    if not sym:
+                        continue
+                    cname = row[col_map["name"]].strip() if "name" in col_map and len(row) > col_map["name"] else ""
+                    shares = _parse_float(row[col_map["shares"]]) if "shares" in col_map and len(row) > col_map["shares"] else 0.0
+                    s_cmp = _parse_float(row[col_map["cmp"]]) if "cmp" in col_map and len(row) > col_map["cmp"] else 0.0
+                    s_avg = _parse_float(row[col_map["avg_buy"]]) if "avg_buy" in col_map and len(row) > col_map["avg_buy"] else 0.0
+                    s_ret = _parse_float(row[col_map["returns"]]) if "returns" in col_map and len(row) > col_map["returns"] else 0.0
+                    s_wt = _parse_float(row[col_map["weight"]]) if "weight" in col_map and len(row) > col_map["weight"] else 0.0
+                    sc_count += 1
+                    constituents.append({
+                        "account": account,
+                        "broker": broker,
+                        "smallcase": sc_name,
+                        "snapshot_date": snap_date,
+                        "symbol": sym,
+                        "company_name": cname,
+                        "shares": round(shares, 4),
+                        "snapshot_cmp": round(s_cmp, 2),
+                        "snapshot_avg_buy": round(s_avg, 2),
+                        "snapshot_return_pct": round(s_ret, 2),
+                        "weight_pct": round(s_wt, 2),
+                        "snapshot_value": round(shares * s_cmp, 2),
+                        "file": file_name,
+                    })
+
+                summaries.append({
+                    "account": account,
+                    "broker": broker,
+                    "smallcase": sc_name,
+                    "snapshot_date": snap_date,
+                    "reported_value": round(reported_value, 2),
+                    "reported_invested": round(reported_invested, 2),
+                    "constituent_count": sc_count,
+                })
+            except Exception as e:
+                log.warning(f"Failed detailed parse for smallcase file {file_name}: {e}")
+
+    return {"constituents": constituents, "smallcase_summaries": summaries}

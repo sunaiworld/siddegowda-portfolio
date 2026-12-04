@@ -628,8 +628,10 @@ def build_portfolio(prices, imports_dir="data/imports", fund_map=None, source_ma
         broker_sym_set = {h["symbol"] for h in holdings.values() if h.get("qty", 0) > 0}
         smallcase_loader.generate_smallcase_audit(broker_sym_set, smallcase_map)
 
-    # Compute combined natively
+    # Compute combined natively (while retaining per-account attribution and missing-price audit)
     combined_dict = {}
+    account_rows = []
+    missing_price_holdings = []
 
     for key, h in holdings.items():
         sym = h["symbol"]
@@ -640,12 +642,41 @@ def build_portfolio(prices, imports_dir="data/imports", fund_map=None, source_ma
 
         qty = h["qty"]
         invested_raw = h["cost"]
+        broker = h.get("broker", "Combined")
+        account_label = "Self - Zerodha" if broker.lower() == "zerodha" else ("Dad - Groww" if broker.lower() == "groww" else broker)
         cmp = prices.get(sym)
         if not is_valid_price(cmp):
+            missing_price_holdings.append({
+                "symbol": sym,
+                "broker": broker,
+                "account": account_label,
+                "isin": h.get("isin", ""),
+                "shares": round(qty, 4),
+                "avg_buy": round(h.get("avg_buy", 0.0), 2),
+                "invested": round(invested_raw, 2),
+            })
             continue
 
         invested = round(invested_raw, 2)
         value    = round(cmp * qty, 2)
+        pnl_acct = round(value - invested, 2)
+        ret_acct = round((pnl_acct / invested) * 100, 2) if invested else 0.0
+
+        account_rows.append({
+            "symbol": sym,
+            "broker": broker,
+            "account": account_label,
+            "shares": round(qty, 4),
+            "avg_buy": round(invested / qty, 2) if qty else 0.0,
+            "cmp": cmp,
+            "invested": invested,
+            "value": value,
+            "pnl": pnl_acct,
+            "return_pct": ret_acct,
+            "isins": {h.get("isin", key)},
+            "investment_source": "SELF" if broker.lower() == "zerodha" else ("DAD" if broker.lower() == "groww" else broker.upper()),
+            "mcap_cr": (fund_map or {}).get(sym, {}).get("mcap_cr"),
+        })
         
         if sym not in combined_dict:
             combined_dict[sym] = {
@@ -661,7 +692,7 @@ def build_portfolio(prices, imports_dir="data/imports", fund_map=None, source_ma
         combined_dict[sym]["invested"] += invested
         combined_dict[sym]["value"] += value
         combined_dict[sym]["isins"].add(h.get("isin", key))
-        combined_dict[sym]["brokers"].add(h.get("broker", "Combined"))
+        combined_dict[sym]["brokers"].add(broker)
 
     combined_rows = []
     portfolio_live_value_c = sum(c["value"] for c in combined_dict.values())
@@ -769,7 +800,14 @@ def build_portfolio(prices, imports_dir="data/imports", fund_map=None, source_ma
     portfolio_xirr = compute_portfolio_total_xirr(trades, portfolio_live_value_c, valid_symbols=valid_syms)
 
     # We return an empty list for groww and zerodha to avoid breaking unpacking downstream
-    return {"groww": [], "zerodha": [], "combined": combined_rows, "portfolio_xirr": portfolio_xirr}
+    return {
+        "groww": [],
+        "zerodha": [],
+        "combined": combined_rows,
+        "account_rows": account_rows,
+        "missing_price_holdings": missing_price_holdings,
+        "portfolio_xirr": portfolio_xirr,
+    }
 
 
 def write_portfolio(
@@ -781,6 +819,11 @@ def write_portfolio(
     mf_holdings=None,
     mf_tax_data=None,
     reset_targets=False,
+    smallcase_data=None,
+    tech_map=None,
+    rev_map=None,
+    score_map=None,
+    price_timestamp=None,
 ):
     headers = PORTFOLIO_COLUMNS
     col_keys = {
@@ -856,6 +899,12 @@ def write_portfolio(
 
             sheet_targets, sheet_reset = sector_allocation.extract_targets_from_sheet(existing_rows)
             resolved_fund_map = sector_allocation.enrich_fund_map_from_sheet(sh, fund_map)
+            eff_account_rows = portfolio_dict.get("account_rows")
+            eff_missing_prices = portfolio_dict.get("missing_price_holdings")
+            eff_smallcase_data = smallcase_data
+            if eff_smallcase_data is None and eff_account_rows is not None:
+                eff_smallcase_data = smallcase_loader.load_smallcase_holdings_detailed()
+
             sector_data = sector_allocation.build_sector_allocation_data(
                 combined_rows,
                 fund_map=resolved_fund_map,
@@ -863,6 +912,13 @@ def write_portfolio(
                 mf_tax_data=mf_tax_data,
                 sheet_targets=sheet_targets,
                 reset_requested=(reset_targets or sheet_reset),
+                account_rows=eff_account_rows,
+                smallcase_data=eff_smallcase_data,
+                tech_map=tech_map,
+                rev_map=rev_map,
+                score_map=score_map,
+                missing_price_holdings=eff_missing_prices,
+                price_timestamp=price_timestamp,
             )
             sector_meta = sector_allocation.append_sector_dashboard_rows(all_data, sector_data, len(headers))
         except Exception as e:

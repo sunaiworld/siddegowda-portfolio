@@ -203,18 +203,39 @@ def run_portfolio_update(sh):
         all_held[sym] = (c / q if q else 0.0, q, c)
 
     wife_syms = [h["symbol"] for h in raw_wife_held.values()]
-    extra_syms = [s for s in list(all_held.keys()) + wife_syms if s not in set(symbols)]
+    all_broker_syms = [h["symbol"] for h in raw_held.values() if h.get("qty", 0) > 0]
+    extra_syms = [s for s in list(all_held.keys()) + all_broker_syms + wife_syms if s not in set(symbols)]
     extra_syms = list(dict.fromkeys(extra_syms))
     if extra_syms:
-        log.info(f"Fetching prices and technicals for {len(extra_syms)} holdings-only symbol(s): {extra_syms}")
+        log.info(f"Fetching prices, fundamentals, and technicals for {len(extra_syms)} holdings-only/smallcase symbol(s)...")
         extra_prices = fetch_prices_batch(extra_syms)
         prices.update(extra_prices)
+        fc_updated = False
         for es in extra_syms:
+            if es not in fund_map or not fund_map.get(es):
+                try:
+                    was_cached = es.upper() in fc_cache
+                    fdata = fund_cache.get_or_fetch_fundamentals(es, fc_cache, max_age_days=FUNDAMENTALS_CACHE_DAYS)
+                    fund_map[es] = fdata
+                    if not was_cached and fdata:
+                        fc_updated = True
+                except Exception:
+                    fund_map.setdefault(es, {})
             if es not in tech_map:
                 try:
                     tech_map[es] = fetch_technicals(es)
-                except Exception as e:
+                except Exception:
                     tech_map[es] = {}
+            if es not in rev_map:
+                try:
+                    rev_map[es] = fetch_rev_growth(es)
+                except Exception:
+                    rev_map[es] = None
+        if fc_updated:
+            try:
+                fund_cache.save_cache(sh, fc_cache)
+            except Exception as _fce:
+                log.warning(f"Could not save updated Fundamentals Cache: {_fce}")
 
     holdings, portfolio_live_value = {}, 0.0
     for sym in list(symbols) + extra_syms:
@@ -352,12 +373,29 @@ def run_portfolio_update(sh):
             fund_map[_sym_c] = _fdata_c
 
     mf_holdings_for_sector, mf_tax_for_sector = {}, {}
+    smallcase_data_for_sector = None
     try:
         import sector_allocation
         mf_holdings_for_sector, mf_tax_for_sector = sector_allocation.load_mf_portfolio_data()
+        smallcase_data_for_sector = smallcase_loader.load_smallcase_holdings_detailed()
     except Exception as _mf_sec_err:
-        log.warning(f"Could not load MF data for Portfolio sector dashboard: {_mf_sec_err}")
+        log.warning(f"Could not load MF/smallcase data for Portfolio sector dashboard: {_mf_sec_err}")
 
+    score_map_for_sector = {}
+    for _r in results:
+        try:
+            _s = _r[GITHUB_DATA_COLS["symbol"]]
+            score_map_for_sector[_s] = {
+                "quality": _r[GITHUB_DATA_COLS["quality"]],
+                "valuation": _r[GITHUB_DATA_COLS["valuation"]],
+                "timing": _r[GITHUB_DATA_COLS["timing"]],
+                "total": _r[GITHUB_DATA_COLS["total"]],
+                "buying_zone": _r[GITHUB_DATA_COLS["buying_zone"]],
+            }
+        except (IndexError, KeyError):
+            pass
+
+    price_ts_str = datetime.now().strftime("%Y-%m-%d %H:%M IST")
     try:
         portfolio_rows = build_portfolio(prices, fund_map=fund_map, source_map=source_map, tech_map=tech_map, exclude_smallcases=False)
         with profiler.stage("[09] Portfolio sheet write", category="Google Sheets"):
@@ -367,6 +405,11 @@ def run_portfolio_update(sh):
                 fund_map=fund_map,
                 mf_holdings=mf_holdings_for_sector,
                 mf_tax_data=mf_tax_for_sector,
+                smallcase_data=smallcase_data_for_sector,
+                tech_map=tech_map,
+                rev_map=rev_map,
+                score_map=score_map_for_sector,
+                price_timestamp=price_ts_str,
             )
     except Exception as e:
         log.error(f"[CHECKPOINT] Portfolio build/write FAILED: {e}", exc_info=True)

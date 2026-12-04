@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..",
 
 import sector_allocation
 import portfolio_builder
+import smallcase_loader
 from config import PORTFOLIO_COLUMNS
 
 
@@ -197,7 +198,7 @@ class TestSectorAllocationEngine(unittest.TestCase):
         by_sec2 = {r["sector"]: r for r in res2["sector_rows"]}
         self.assertAlmostEqual(by_sec2["Financial Services"]["target_pct"], 20.0, places=2)
 
-        # Reset to Default -> Concentrated model weights normalized for active sectors, summing to 100%
+        # Reset to Default -> restores Model Recommended % (summing to 100%)
         res_reset = sector_allocation.build_sector_allocation_data(
             combined_rows,
             fund_map=fund_map,
@@ -207,11 +208,8 @@ class TestSectorAllocationEngine(unittest.TestCase):
         )
         self.assertTrue(res_reset["did_reset"])
         self.assertAlmostEqual(res_reset["target_sum"], 100.0, places=2)
-        by_reset = {r["sector"]: r for r in res_reset["sector_rows"]}
-        # Model weights: Fin=32, Tech=18, Health=10, Energy=2 (sum=62) -> normalized to 100%
-        self.assertGreater(by_reset["Financial Services"]["target_pct"], by_reset["Technology"]["target_pct"])
-        self.assertGreater(by_reset["Technology"]["target_pct"], by_reset["Healthcare"]["target_pct"])
-        self.assertGreater(by_reset["Healthcare"]["target_pct"], by_reset["Energy"]["target_pct"])
+        for r in res_reset["sector_rows"]:
+            self.assertAlmostEqual(r["target_pct"], r["model_rec_pct"], places=2)
 
     def test_concentrated_default_targets_and_tolerance_band(self):
         # Verify exact 11-sector concentrated macro-driven model sums to 100.00%
@@ -247,6 +245,108 @@ class TestSectorAllocationEngine(unittest.TestCase):
         self.assertEqual(by_sec["Technology"]["action"], "Maintain")
         self.assertEqual(by_sec["Consumer Defensive"]["action"], "Accumulate on Dips (4.00%)")
         self.assertEqual(by_sec["Healthcare"]["action"], "Trim on Rallies (4.00%)")
+
+    def test_recommended_allocation_data_driven_and_valuation_aware(self):
+        # 5 sectors + 1 Unclassified: verify quality/valuation/growth drives weights (not equal weight),
+        # Unclassified gets 0%, cap <= 25% enforced, and valuation-aware guidance prevents bad trades.
+        combined_rows = [
+            {"symbol": "TCS", "shares": 10, "invested": 30000.0, "value": 40000.0, "cmp": 4000.0, "isins": {"INE467B01029"}, "investment_source": "SELF"},
+            {"symbol": "HDFCBANK", "shares": 10, "invested": 10000.0, "value": 10000.0, "cmp": 1000.0, "isins": {"INE040A01034"}, "investment_source": "SELF"},
+            {"symbol": "SUNPHARMA", "shares": 10, "invested": 8000.0, "value": 5000.0, "cmp": 500.0, "isins": {"INE044A01036"}, "investment_source": "DAD"},
+            {"symbol": "RELIANCE", "shares": 10, "invested": 15000.0, "value": 20000.0, "cmp": 2000.0, "isins": {"INE002A01018"}, "investment_source": "SELF"},
+            {"symbol": "ITC", "shares": 50, "invested": 20000.0, "value": 20000.0, "cmp": 400.0, "isins": {"INE154A01025"}, "investment_source": "DAD"},
+            {"symbol": "MYSTERY", "shares": 10, "invested": 5000.0, "value": 5000.0, "cmp": 500.0, "isins": {"INE999A01011"}, "investment_source": "SELF"},
+        ]
+        fund_map = {
+            "TCS": {"sector": "Technology", "roe": 45.0, "roce": 50.0, "pe": 26.0, "debt_eq": 0.1, "rev_growth": 14.0, "beta": 0.8},
+            "HDFCBANK": {"sector": "Financial Services", "roe": 18.0, "roa": 2.0, "pb": 1.4, "rev_growth": 18.0, "beta": 0.9},
+            # Healthcare is underweight (5%) AND very expensive (PE=95 -> WAIT)
+            "SUNPHARMA": {"sector": "Healthcare", "roe": 8.0, "pe": 95.0, "debt_eq": 1.8, "rev_growth": -5.0, "beta": 1.3},
+            "RELIANCE": {"sector": "Energy", "roe": 12.0, "pe": 22.0, "debt_eq": 0.6, "rev_growth": 8.0, "beta": 1.0},
+            "ITC": {"sector": "Consumer Defensive", "roe": 28.0, "pe": 24.0, "debt_eq": 0.0, "rev_growth": 10.0, "beta": 0.6},
+            "MYSTERY": {"sector": ""},
+        }
+        res = sector_allocation.build_sector_allocation_data(
+            combined_rows,
+            fund_map=fund_map,
+            mf_stocks_map={},
+            targets_path=self.targets_path,
+        )
+        self.assertAlmostEqual(res["model_rec_sum"], 100.0, places=2)
+        by_sec = {r["sector"]: r for r in res["sector_rows"]}
+
+        # Unclassified gets 0% recommended
+        self.assertEqual(by_sec["Unclassified"]["model_rec_pct"], 0.0)
+        # Quality/strong sectors get higher model allocation than weak Healthcare, and all <= 25% cap
+        self.assertGreater(by_sec["Financial Services"]["model_rec_pct"], by_sec["Healthcare"]["model_rec_pct"])
+        for r in res["sector_rows"]:
+            self.assertLessEqual(r["model_rec_pct"], 25.0)
+            self.assertTrue(r["reasoning"])
+
+        # Overweight high-quality Technology (40% actual vs <=25% rec) -> quality preservation guidance
+        self.assertIn("Trim on Rallies", by_sec["Technology"]["action"])
+        self.assertIn("quality", by_sec["Technology"]["guidance"].lower())
+
+        # Underweight expensive Healthcare -> wait for pullback guidance (not blind buy)
+        if "Accumulate" in by_sec["Healthcare"]["action"]:
+            self.assertIn("wait", by_sec["Healthcare"]["guidance"].lower())
+
+    def test_self_vs_dad_and_smallcase_no_double_counting(self):
+        account_rows = [
+            {"symbol": "TCS", "broker": "Zerodha", "account": "Self - Zerodha", "shares": 80, "cmp": 3000.0, "invested": 200000.0, "value": 240000.0, "isins": {"INE467B01029"}},
+            {"symbol": "MOTHERSON", "broker": "Groww", "account": "Dad - Groww", "shares": 69, "cmp": 150.0, "invested": 9000.0, "value": 10350.0, "isins": {"INE775A01035"}},
+            {"symbol": "TITAN", "broker": "Zerodha", "account": "Self - Zerodha", "shares": 9, "cmp": 3500.0, "invested": 28000.0, "value": 31500.0, "isins": {"INE280A01028"}},
+        ]
+        combined_rows = [
+            {"symbol": "TCS", "shares": 80, "cmp": 3000.0, "invested": 200000.0, "value": 240000.0, "isins": {"INE467B01029"}, "investment_source": "SELF"},
+            {"symbol": "MOTHERSON", "shares": 69, "cmp": 150.0, "invested": 9000.0, "value": 10350.0, "isins": {"INE775A01035"}, "investment_source": "DAD"},
+            {"symbol": "TITAN", "shares": 9, "cmp": 3500.0, "invested": 28000.0, "value": 31500.0, "isins": {"INE280A01028"}, "investment_source": "SELF"},
+        ]
+        smallcase_data = {
+            "constituents": [
+                {"account": "Self - Zerodha", "broker": "Zerodha", "smallcase": "IT Tracker", "symbol": "TCS", "company_name": "TCS Ltd", "shares": 76.0, "snapshot_cmp": 3000.0, "weight_pct": 40.0},
+                {"account": "Self - Zerodha", "broker": "Zerodha", "smallcase": "House of Tata Tracker", "symbol": "TCS", "company_name": "TCS Ltd", "shares": 4.0, "snapshot_cmp": 3000.0, "weight_pct": 10.0},
+                {"account": "Self - Zerodha", "broker": "Zerodha", "smallcase": "House of Tata Tracker", "symbol": "TITAN", "company_name": "Titan Co", "shares": 3.0, "snapshot_cmp": 3500.0, "weight_pct": 12.0},
+                {"account": "Dad - Groww", "broker": "Groww", "smallcase": "Auto Tracker", "symbol": "MOTHERSON", "company_name": "Motherson", "shares": 31.0, "snapshot_cmp": 150.0, "weight_pct": 5.0},
+                {"account": "Dad - Groww", "broker": "Groww", "smallcase": "Electric Mobility Theme", "symbol": "MOTHERSON", "company_name": "Motherson", "shares": 38.0, "snapshot_cmp": 150.0, "weight_pct": 6.0},
+                {"account": "Self - Zerodha", "broker": "Zerodha", "smallcase": "Dividend Aristocrats Model", "symbol": "KWIL", "company_name": "Kwality Walls", "shares": 8.0, "snapshot_cmp": 41.22, "weight_pct": 0.16},
+            ]
+        }
+        fund_map = {
+            "TCS": {"sector": "Technology"},
+            "MOTHERSON": {"sector": "Consumer Cyclical"},
+            "TITAN": {"sector": "Consumer Cyclical"},
+        }
+        missing_prices = [{"symbol": "ZOMATO", "account": "Self - Zerodha", "isin": "INE758T01015", "shares": 350, "invested": 35051.11}]
+
+        res = sector_allocation.build_sector_allocation_data(
+            combined_rows,
+            fund_map=fund_map,
+            mf_stocks_map={},
+            account_rows=account_rows,
+            smallcase_data=smallcase_data,
+            missing_price_holdings=missing_prices,
+            targets_path=self.targets_path,
+        )
+        # Zero double-counting: total_value == Self + Dad (KWIL snapshot-only NOT added)
+        self.assertAlmostEqual(res["total_value"], 240000.0 + 10350.0 + 31500.0, places=2)
+        self.assertAlmostEqual(res["self_total_value"] + res["dad_total_value"], res["total_value"], places=2)
+
+        # Verify smallcase attribution details
+        sc_by_sym = {(r["smallcase"], r["symbol"]): r for r in res["smallcase_rows"]}
+        self.assertEqual(sc_by_sym[("House of Tata Tracker", "TITAN")]["direct_shares"], 6.0)
+        self.assertEqual(sc_by_sym[("House of Tata Tracker", "TITAN")]["verification_status"], "Verified (Smallcase + Direct)")
+        self.assertIn("Multi-Smallcase", sc_by_sym[("IT Tracker", "TCS")]["verification_status"])
+        self.assertIn("Snapshot Only", sc_by_sym[("Dividend Aristocrats Model", "KWIL")]["verification_status"])
+        self.assertEqual(len(res["audit"]["missing_price_holdings"]), 1)
+        self.assertEqual(len(res["audit"]["smallcase_snapshot_only"]), 1)
+
+    def test_smallcase_loader_detailed_parses_all_11_files(self):
+        detailed = smallcase_loader.load_smallcase_holdings_detailed("data/imports")
+        self.assertEqual(len(detailed["smallcase_summaries"]), 11)
+        self.assertGreater(len(detailed["constituents"]), 90)
+        accounts = {s["account"] for s in detailed["smallcase_summaries"]}
+        self.assertEqual(accounts, {"Self - Zerodha", "Dad - Groww"})
 
     def test_equal_weight_sums_to_100_for_odd_counts(self):
         for n in (1, 3, 7, 11, 13):
@@ -327,10 +427,12 @@ class TestPortfolioTabIntegration(unittest.TestCase):
         self.assertEqual(all_data[0], PORTFOLIO_COLUMNS)
 
         flat_text = "\n".join(" ".join(str(c) for c in row) for row in all_data)
-        self.assertIn("SECTOR ALLOCATION & PORTFOLIO REBALANCING DASHBOARD", flat_text)
+        self.assertIn("RECOMMENDED PORTFOLIO ALLOCATION & SECTOR REBALANCING DASHBOARD", flat_text)
+        self.assertIn("Account View:", flat_text)
         self.assertIn("Total Market Value (₹)", flat_text)
         self.assertIn("TOP 5 OVERWEIGHT SECTORS", flat_text)
         self.assertIn("TOP 5 UNDERWEIGHT SECTORS", flat_text)
+        self.assertIn("SELF (ZERODHA) VS DAD (GROWW) SECTOR ALLOCATION COMPARISON", flat_text)
         self.assertIn("SECTOR DRILL-DOWN", flat_text)
         self.assertIn("DETAILED HOLDINGS BY SECTOR", flat_text)
         self.assertIn('"Trim on Rallies ("&TEXT(I', flat_text)
