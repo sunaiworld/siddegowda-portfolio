@@ -13,6 +13,7 @@ import evening_market_builder as builder
 import evening_market_data as mdata
 import evening_news_engine as news_eng
 import evening_market_report as report_cli
+import morning_brief as morning_cli
 
 
 class TestEveningETFConfig(unittest.TestCase):
@@ -247,16 +248,72 @@ class TestReportFormattingAndIdempotency(unittest.TestCase):
         self.assertTrue(report_cli.set_last_report_date(mock_sh, "2026-12-02"))
         mock_ws.update_acell.assert_called_with("B3", "2026-12-02")
 
-    def test_workflows_morning_disabled_and_evening_configured(self):
+    def test_bot_state_b3_resizes_undersized_sheet(self):
+        mock_ws = MagicMock()
+        mock_ws.row_count = 2
+        mock_ws.col_count = 4
+        mock_sh = MagicMock()
+        mock_sh.worksheet.return_value = mock_ws
+
+        self.assertTrue(report_cli.set_last_report_date(mock_sh, "2026-12-09"))
+        mock_ws.resize.assert_called_once_with(rows=4, cols=4)
+        mock_ws.update_acell.assert_called_with("B3", "2026-12-09")
+
+    def test_workflows_morning_and_evening_configured(self):
         root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
         with open(os.path.join(root, ".github", "workflows", "morning_brief.yml"), encoding="utf-8") as f:
             morning_yml = f.read()
-        self.assertNotIn("\n  schedule:", morning_yml)
+        self.assertIn("\n  schedule:", morning_yml)
+        self.assertIn("30 2 * * *", morning_yml)
+        self.assertIn("scripts/morning_brief.py", morning_yml)
 
         with open(os.path.join(root, ".github", "workflows", "evening_market_report.yml"), encoding="utf-8") as f:
             evening_yml = f.read()
         self.assertIn("0 13 * * 1-5", evening_yml)
         self.assertIn("scripts/evening_market_report.py", evening_yml)
+
+    def test_evening_report_daytime_skips_and_overnight_catchup_delivers(self):
+        ist = timezone(timedelta(hours=5, minutes=30))
+        daytime_dt = datetime(2026, 12, 9, 14, 0, tzinfo=ist)
+        with patch("evening_market_report.datetime") as mock_dt, \
+             patch("evening_market_report.get_gspread_client") as mock_gs, \
+             patch("sys.argv", ["evening_market_report.py"]):
+            mock_dt.now.return_value = daytime_dt
+            report_cli.main()
+            mock_gs.assert_not_called()
+
+        overnight_dt = datetime(2026, 12, 9, 5, 30, tzinfo=ist)
+        mock_ws = MagicMock()
+        mock_ws.row_count = 4
+        mock_ws.col_count = 4
+        mock_ws.acell.return_value.value = "2026-12-07"
+        mock_sh = MagicMock()
+        mock_sh.worksheet.return_value = mock_ws
+        sess = mdata.TradingSessionInfo(date(2026, 12, 8), False, "Latest completed session", {})
+
+        with patch("evening_market_report.datetime") as mock_dt, \
+             patch("evening_market_report.get_gspread_client") as mock_gs, \
+             patch("evening_market_report.builder.build_closing_report", return_value=(sess, "<b>Report</b>")) as mock_build, \
+             patch("evening_market_report.send_telegram", return_value=True) as mock_tg, \
+             patch("sys.argv", ["evening_market_report.py"]):
+            mock_dt.now.return_value = overnight_dt
+            mock_gs.return_value.open_by_key.return_value = mock_sh
+            mock_gs.return_value.open.return_value = mock_sh
+            report_cli.main()
+            mock_build.assert_called_once_with(target_date=None, allow_latest_session=True)
+            mock_tg.assert_called_once_with("<b>Report</b>")
+            mock_ws.update_acell.assert_called_with("B3", "2026-12-08")
+
+    def test_morning_brief_window_guards_skip_outside_morning(self):
+        ist = timezone(timedelta(hours=5, minutes=30))
+        for hour in (3, 14):
+            dt = datetime(2026, 12, 9, hour, 30, tzinfo=ist)
+            with patch("morning_brief.datetime") as mock_dt, \
+                 patch("morning_brief.get_gspread_client") as mock_gs, \
+                 patch("sys.argv", ["morning_brief.py"]):
+                mock_dt.now.return_value = dt
+                morning_cli.main()
+                mock_gs.assert_not_called()
 
 
 if __name__ == "__main__":

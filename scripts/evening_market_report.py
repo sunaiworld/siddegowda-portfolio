@@ -3,7 +3,7 @@
 SIDDEGOWDA PORTFOLIO - Daily Indian Stock Market Closing Report
 Runs at 06:30 PM IST (18:30 IST) on NSE trading days via GitHub Actions.
 
-1. Checks execution window (18:00 - 22:30 IST) on scheduled runs.
+1. Checks execution window (18:00 - 23:59 IST, or 00:00 - 09:00 IST catch-up) on scheduled runs.
 2. Skips weekends, NSE trading holidays, and unscheduled closures.
 3. Skips if today's trading-date report was already delivered (Bot State!B3).
 4. Builds the 7-section market closing & ETF report (src/evening_market_builder.py).
@@ -37,8 +37,7 @@ IST = timezone(timedelta(hours=5, minutes=30))
 STATE_TAB = "Bot State"
 STATE_CELL = "B3"
 EARLIEST_HOUR_IST = 18
-CUTOFF_HOUR_IST = 22
-CUTOFF_MINUTE_IST = 30
+CATCHUP_CUTOFF_HOUR_IST = 9
 
 
 def get_last_report_date(sh) -> str:
@@ -57,6 +56,15 @@ def set_last_report_date(sh, date_str: str, retries: int = 3) -> bool:
                 ws = sh.worksheet(STATE_TAB)
             except Exception:
                 ws = sh.add_worksheet(STATE_TAB, rows=4, cols=4)
+            row_count = getattr(ws, "row_count", None)
+            col_count = getattr(ws, "col_count", None)
+            if (isinstance(row_count, int) and row_count < 4) or (
+                isinstance(col_count, int) and col_count < 4
+            ):
+                ws.resize(
+                    rows=max(row_count if isinstance(row_count, int) else 0, 4),
+                    cols=max(col_count if isinstance(col_count, int) else 0, 4),
+                )
             ws.update_acell(STATE_CELL, date_str)
             log.info(f"[evening] {STATE_TAB}!{STATE_CELL} set to {date_str}")
             return True
@@ -86,19 +94,20 @@ def main():
             log.error(f"[evening] Invalid --date '{args.date}'. Expected YYYY-MM-DD.")
             sys.exit(1)
 
+    catchup_mode = False
     if not args.dry_run and not args.force:
-        earliest = now_ist.replace(hour=EARLIEST_HOUR_IST, minute=0, second=0, microsecond=0)
-        cutoff = now_ist.replace(hour=CUTOFF_HOUR_IST, minute=CUTOFF_MINUTE_IST, second=0, microsecond=0)
-        if now_ist < earliest:
-            log.warning(
-                f"[evening] Current time {now_ist.strftime('%I:%M %p IST')} is before market-close report window "
-                f"({EARLIEST_HOUR_IST}:00 IST). Skipping gracefully."
+        if EARLIEST_HOUR_IST <= now_ist.hour <= 23:
+            pass
+        elif 0 <= now_ist.hour < CATCHUP_CUTOFF_HOUR_IST:
+            catchup_mode = True
+            log.info(
+                f"[evening] Pre-market catch-up window ({now_ist.strftime('%I:%M %p IST')}): "
+                f"checking if latest completed session report was missed."
             )
-            return
-        if now_ist >= cutoff:
+        else:
             log.warning(
-                f"[evening] Current time {now_ist.strftime('%I:%M %p IST')} is past {CUTOFF_HOUR_IST}:{CUTOFF_MINUTE_IST:02d} IST "
-                f"cutoff (scheduler delay). Skipping gracefully. Use --force to override."
+                f"[evening] Current time {now_ist.strftime('%I:%M %p IST')} is outside report windows "
+                f"(18:00-23:59 IST or 00:00-09:00 IST catch-up). Skipping gracefully."
             )
             return
 
@@ -111,7 +120,7 @@ def main():
             log.error(f"[evening] Could not open Google Sheet for Bot State idempotency: {e}")
             sys.exit(1)
 
-    allow_latest = bool(args.dry_run or args.latest_session or args.force)
+    allow_latest = bool(args.dry_run or args.latest_session or args.force or catchup_mode)
     try:
         sess_info, message = builder.build_closing_report(
             target_date=target_date,
@@ -125,7 +134,13 @@ def main():
         log.info(f"[evening] Non-trading day / no session ({sess_info.reason}). Skipping cleanly.")
         return
 
-    if not args.dry_run and not args.force and not args.latest_session and not sess_info.is_today_trading_day:
+    if (
+        not args.dry_run
+        and not args.force
+        and not args.latest_session
+        and not catchup_mode
+        and not sess_info.is_today_trading_day
+    ):
         log.info(f"[evening] Today is not an active NSE trading day ({sess_info.reason}). Skipping.")
         return
 

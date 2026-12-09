@@ -5,22 +5,28 @@ name: Daily Indian Stock Market Closing Report
 # GitHub cron is evaluated in UTC. IST = UTC + 5:30 (no DST).
 #   18:30 IST - 5:30 = 13:00 UTC.
 #
-#   PRIMARY  : 13:00 UTC (Mon-Fri) = 06:30 PM IST
-#   BACKUP-1 : 13:45 UTC (Mon-Fri) = 07:15 PM IST (covers GitHub scheduler delays)
-#   BACKUP-2 : 14:30 UTC (Mon-Fri) = 08:00 PM IST (last resort before 22:30 cutoff)
+# BACKLOG-COMPENSATED CRON LADDER:
+#   GitHub Actions scheduled workflows frequently experience 2h to 13h queue delays.
+#   Earlier triggers absorb typical delays so execution lands >= 18:00 IST; any
+#   trigger waking up between 09:00 and 17:59 IST skips cleanly without marking
+#   Bot State!B3. If a delayed trigger lands overnight (00:00-08:59 IST),
+#   evening_market_report.py delivers the missed session before market open.
 #
 # HOLIDAY & DUPLICATE PROTECTION:
 #   - Skips weekends, NSE CM trading holidays, and days with no verified closing data.
 #   - Records trading_date in Google Sheet 'Bot State!B3' ONLY after Telegram
-#     succeeds. Backup crons skip if Bot State!B3 already equals trading_date.
-#   - Bot State!A1 = Telegram bot offset, B1 = Morning Buying Zone, B2 = old Morning Brief.
+#     succeeds. Subsequent crons skip if Bot State!B3 already equals trading_date.
+#   - Bot State!A1 = Telegram bot offset, B1 = Morning Buying Zone, B2 = Morning Brief.
 # ─────────────────────────────────────────────────────────────────────────────
 
 on:
   schedule:
-    - cron: '0 13 * * 1-5'
-    - cron: '45 13 * * 1-5'
-    - cron: '30 14 * * 1-5'
+    - cron: '15 3 * * 1-5'   # 08:45 IST (absorbs ~10h GH delay -> ~18:45 IST)
+    - cron: '15 5 * * 1-5'   # 10:45 IST (absorbs ~8h GH delay  -> ~18:45 IST)
+    - cron: '15 7 * * 1-5'   # 12:45 IST (absorbs ~6h GH delay  -> ~18:45 IST)
+    - cron: '15 10 * * 1-5'  # 15:45 IST (absorbs ~3h GH delay  -> ~18:45 IST)
+    - cron: '0 13 * * 1-5'   # 18:30 IST (on-time primary)
+    - cron: '45 13 * * 1-5'  # 19:15 IST (evening backup)
   workflow_dispatch:
     inputs:
       force:

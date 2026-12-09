@@ -35,7 +35,8 @@ log = logging.getLogger("morning_brief")
 IST = timezone(timedelta(hours=5, minutes=30))
 STATE_TAB = "Bot State"
 STATE_CELL = "B2"
-CUTOFF_HOUR_IST = 11   # last backup cron fires 09:30 IST; anything past 11:00 is stale
+EARLIEST_HOUR_IST = 6
+CUTOFF_HOUR_IST = 13   # allow morning delivery up to 13:00 IST under GitHub queue delays
 
 
 def get_last_brief_date(sh):
@@ -53,7 +54,7 @@ def set_last_brief_date(sh, date_str, retries=3):
             try:
                 ws = sh.worksheet(STATE_TAB)
             except Exception:
-                ws = sh.add_worksheet(STATE_TAB, rows=2, cols=4)
+                ws = sh.add_worksheet(STATE_TAB, rows=4, cols=4)
             ws.update_acell(STATE_CELL, date_str)
             log.info(f"[brief] {STATE_TAB}!{STATE_CELL} set to {date_str}")
             return True
@@ -74,6 +75,20 @@ def main():
     today = now_ist.strftime("%Y-%m-%d")
     log.info(f"[brief] start {now_ist.strftime('%Y-%m-%d %H:%M:%S IST')}")
 
+    if not args.dry_run and not args.force:
+        if now_ist.hour < EARLIEST_HOUR_IST:
+            log.info(
+                f"[brief] {now_ist.strftime('%I:%M %p IST')} is before the {EARLIEST_HOUR_IST:02d}:00 IST "
+                f"morning window. Skipping gracefully."
+            )
+            return
+        if now_ist.hour >= CUTOFF_HOUR_IST:
+            log.warning(
+                f"[brief] {now_ist.strftime('%I:%M %p IST')} is past the {CUTOFF_HOUR_IST:02d}:00 IST cutoff "
+                f"(schedule delay). Skipping gracefully. Use --force to override."
+            )
+            return
+
     try:
         client = get_gspread_client()
         sh = client.open_by_key(SHEET_ID) if SHEET_ID else client.open("siddegowda-portfolio")
@@ -82,10 +97,6 @@ def main():
         sys.exit(1)
 
     if not args.dry_run and not args.force:
-        if now_ist.hour >= CUTOFF_HOUR_IST:
-            log.error(f"[brief] {now_ist.strftime('%I:%M %p IST')} is past the {CUTOFF_HOUR_IST}:00 cutoff "
-                      f"(schedule delay). Not sending a stale brief. Use --force to override.")
-            sys.exit(1)
         if get_last_brief_date(sh) == today:
             log.info(f"[brief] {today} already delivered. Skipping.")
             return

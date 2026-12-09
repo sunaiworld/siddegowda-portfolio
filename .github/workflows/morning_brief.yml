@@ -1,16 +1,27 @@
-name: Morning Brief (Disabled — Replaced by Evening Market Report)
+name: Morning Brief
 
 # ─────────────────────────────────────────────────────────────────────────────
-# DEPRECATED / SCHEDULE DISABLED:
-# Replaced by .github/workflows/evening_market_report.yml (6:30 PM IST on NSE
-# trading days) per user request to stop the morning market-news update and
-# deliver a Daily Indian Stock Market Closing Report after market close.
+# TARGET TIME: 08:00 AM IST, every day (all 7 days).
+# GitHub cron is UTC. IST = UTC + 5:30 (no DST), so 08:00 IST = 02:30 UTC.
 #
-# Scheduled crons (previously 02:30 / 03:15 / 04:00 UTC) have been removed.
-# Manual workflow_dispatch is kept only for emergency ad-hoc runs.
+# BACKLOG-COMPENSATED CRON LADDER:
+#   GitHub Actions scheduled workflows frequently experience 4h to 12h queue delays.
+#   Earlier triggers absorb delays so execution lands in the 06:00-13:00 IST window;
+#   any trigger waking up outside that window skips gracefully without writing state.
+#
+# IDEMPOTENCY: scripts/morning_brief.py records today's IST date in
+# Bot State!B2 after a successful Telegram send. Subsequent runs skip if it is
+# already today's date. Bot State!B1 = Morning Buying Zone, B3 = Evening Report.
 # ─────────────────────────────────────────────────────────────────────────────
 
 on:
+  schedule:
+    - cron: '15 16 * * *'  # 21:45 IST prev day (absorbs ~10h GH delay -> ~07:45 IST)
+    - cron: '15 18 * * *'  # 23:45 IST prev day (absorbs ~8h GH delay  -> ~07:45 IST)
+    - cron: '15 20 * * *'  # 01:45 IST          (absorbs ~6h GH delay  -> ~07:45 IST)
+    - cron: '15 22 * * *'  # 03:45 IST          (absorbs ~4h GH delay  -> ~07:45 IST)
+    - cron: '30 2 * * *'   # 08:00 AM IST       (on-time primary)
+    - cron: '0 4 * * *'    # 09:30 AM IST       (morning backup)
   workflow_dispatch:
     inputs:
       force:
