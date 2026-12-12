@@ -1054,6 +1054,14 @@ def write_portfolio(
             else:
                 all_data.append(pad_pnl([f"No trade records available for {broker_key}."]))
 
+    father_sold_meta = {}
+    if tab_name == "Portfolio":
+        try:
+            import father_sold_analysis as _fsa
+            father_sold_meta = _fsa.append_father_sold_section(all_data, len(headers))
+        except Exception as e:
+            log.warning(f"Could not compute Father's Sold Stocks analysis for Portfolio tab: {e}", exc_info=True)
+            father_sold_meta = {}
 
     # Clear any native conditional formatting rules & charts before updating
     try:
@@ -1516,6 +1524,14 @@ def write_portfolio(
             reqs += sector_allocation.get_sector_dashboard_format_reqs(ws.id, sector_meta, nc)
         except Exception as e:
             log.warning(f"Sector dashboard formatting skipped: {e}")
+
+    # 9b. Father's Sold Stocks – Performance Analysis formatting
+    if father_sold_meta:
+        try:
+            import father_sold_analysis as _fsa
+            reqs += _fsa.get_father_sold_format_reqs(ws.id, father_sold_meta, nc)
+        except Exception as e:
+            log.warning(f"Father's sold stocks formatting skipped: {e}")
 
     if reqs:
         sheet_writer.batch_update_safe(sh, reqs)
