@@ -728,26 +728,14 @@ def build_portfolio(prices, imports_dir="data/imports", fund_map=None, source_ma
         except Exception:
             c["xirr"] = ""
 
-        # Suggested Exit Target % — holding-period-based exit range + 20% XIRR equivalent
+        # Suggested Exit Target % — 20% annualised XIRR equivalent target
         try:
             entry_dt = get_entry_date(sym, legacy_trades)
             if entry_dt is not None:
                 holding_days = (date.today() - entry_dt).days
-                holding_months = holding_days / 30.44  # average days per month
-
-                # Suggested gross profit target range based on holding period
-                if holding_months < 3:
-                    target_range = "12–15%"
-                elif holding_months < 6:
-                    target_range = "15–18%"
-                elif holding_months < 12:
-                    target_range = "18–20%"
-                else:
-                    target_range = "20–25%"
-
                 # 20% annualised XIRR equivalent: ((1.20)^(days/365)) - 1
                 xirr_equiv = ((1.20 ** (holding_days / 365)) - 1) * 100
-                c["suggested_exit_target"] = f"{target_range}\n20% XIRR: {xirr_equiv:.2f}%"
+                c["suggested_exit_target"] = f"20% XIRR: {xirr_equiv:.2f}%"
             else:
                 c["suggested_exit_target"] = "N/A"
         except Exception:
