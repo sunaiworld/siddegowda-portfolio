@@ -433,8 +433,9 @@ class TestPortfolioTabIntegration(unittest.TestCase):
         self.assertIn("TOP 5 OVERWEIGHT SECTORS", flat_text)
         self.assertIn("TOP 5 UNDERWEIGHT SECTORS", flat_text)
         self.assertIn("SELF (ZERODHA) VS DAD (GROWW) SECTOR ALLOCATION COMPARISON", flat_text)
-        self.assertIn("SECTOR DRILL-DOWN", flat_text)
-        self.assertIn("DETAILED HOLDINGS BY SECTOR", flat_text)
+        self.assertNotIn("SECTOR DRILL-DOWN", flat_text)
+        self.assertNotIn("DETAILED HOLDINGS BY SECTOR", flat_text)
+        self.assertNotIn("SMALLCASE STOCK EXPOSURE & OVERLAP MAPPING", flat_text)
         self.assertIn('"Trim on Rallies ("&TEXT(I', flat_text)
         self.assertIn('"Accumulate on Dips ("&TEXT(ABS(I', flat_text)
 
