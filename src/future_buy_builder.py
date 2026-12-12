@@ -143,11 +143,8 @@ def process_watchlist_tab(sh, tab_name, symbols, nc_cache=None, shared_prices=No
 
 def write_future_buy_tab(sh, rows, tab_name="Future Buy", sector_weights=None, portfolio_value=None):
     """
-    Writes the Future Buy watchlist tab with:
-    1. A compact Top 10 Buy Opportunities callout block at the top with Portfolio Fit & Tranche Guidance.
-    2. A blank separator row.
-    3. The complete, intact watchlist (111 stocks) below, ordered opportunity-first
-       with full GITHUB DATA styling and group headers.
+    Writes the Future Buy watchlist tab with the complete watchlist ordered
+    opportunity-first with full GITHUB DATA styling and group headers.
     """
     from github_data_builder import (
         GITHUB_DATA_COLS, GITHUB_DATA_HEADER_NAMES, GITHUB_DATA_COL_WIDTHS,
@@ -158,64 +155,7 @@ def write_future_buy_tab(sh, rows, tab_name="Future Buy", sector_weights=None, p
     C = GITHUB_DATA_COLS
     num_cols = len(C)
 
-    # 1. Top 10 Opportunities (selected from top of already-sorted opportunity-first rows)
-    top10 = rows[:10]
-    top10_headers = [
-        "Rank", "Symbol", "Buying Zone", "Total Score", "CMP",
-        "Buy/Sell Price Range", "Portfolio Fit", "Tranche Guidance", "Action"
-    ]
-
     FROZEN_COLS = 1
-    top10_title_row = ["TOP 10 BUY OPPORTUNITIES"] + [""] * (num_cols - 1)
-    top10_hdr_row = top10_headers + [""] * (num_cols - len(top10_headers))
-    top10_data_rows = []
-    top10_fit_styles = []
-
-    for rank, r in enumerate(top10, 1):
-        r_clean = clean_row(r)
-        sym = r_clean[C["symbol"]]
-        sector = r_clean[C["sector"]] if "sector" in C and len(r_clean) > C["sector"] else ""
-
-        # Portfolio Fit calculation
-        if sector_weights and isinstance(sector_weights, dict) and sector:
-            wt = float(sector_weights.get(sector, 0.0))
-            if wt > 20.0:
-                fit_text = f"⚠️ Overweight ({wt:.1f}%)"
-                fit_style = ("fde9d9", "c62828")
-            elif wt >= 15.0:
-                fit_text = f"⚖️ Balanced ({wt:.1f}%)"
-                fit_style = ("fff2cc", "7f4f00")
-            else:
-                fit_text = f"⭐ High Fit ({wt:.1f}%)" if wt > 0 else "⭐ High Fit (New)"
-                fit_style = ("d9ead3", "0b8043")
-        else:
-            fit_text = "⭐ High Fit (Diversified)"
-            fit_style = ("d9ead3", "0b8043")
-
-        top10_fit_styles.append(fit_style)
-
-        # Tranche sizing guidance (standard 2% tranche)
-        if portfolio_value and portfolio_value > 0:
-            tranche_val = round(portfolio_value * 0.02, -3)
-            tranche_text = f"₹{tranche_val:,.0f} (2.0%)"
-        else:
-            tranche_text = "2.0% Tranche"
-
-        top10_data_rows.append([
-            rank,
-            r_clean[C["symbol"]],
-            r_clean[C["buying_zone"]],
-            r_clean[C["total"]],
-            r_clean[C["cmp"]],
-            r_clean[C["price_range"]],
-            fit_text,
-            tranche_text,
-            r_clean[C["action"]],
-        ] + [""] * (num_cols - len(top10_headers)))
-
-    blank_sep = [""] * num_cols
-
-    # 2. Main Watchlist Table (full 41-column GITHUB DATA layout)
     headers = [""] * num_cols
     widths  = [70] * num_cols
     for key, idx in C.items():
@@ -230,7 +170,7 @@ def write_future_buy_tab(sh, rows, tab_name="Future Buy", sector_weights=None, p
 
     watchlist_rows = [clean_row(r) for r in rows]
 
-    all_data = [top10_title_row, top10_hdr_row] + top10_data_rows + [blank_sep, group_row, headers] + watchlist_rows
+    all_data = [group_row, headers] + watchlist_rows
 
     try:
         ws = sh.worksheet(tab_name)
@@ -258,91 +198,9 @@ def write_future_buy_tab(sh, rows, tab_name="Future Buy", sector_weights=None, p
                   f"Worksheet was already cleared — '{tab_name}' has no data/formatting until the next successful run.")
         raise
 
-    reqs = []
-    reqs.append({"clearBasicFilter": {"sheetId": ws.id}})
-
-    # Top 10 Title Banner: Merge B1:I1 (leaving frozen col A unmerged to respect freeze boundary), deep navy
-    eff_title_merge_start = FROZEN_COLS if len(top10_headers) > FROZEN_COLS else 0
-    if len(top10_headers) > eff_title_merge_start:
-        reqs.append({
-            "mergeCells": {
-                "range": {"sheetId": ws.id, "startRowIndex": 0, "endRowIndex": 1, "startColumnIndex": eff_title_merge_start, "endColumnIndex": len(top10_headers)},
-                "mergeType": "MERGE_ALL"
-            }
-        })
-    reqs.append({
-        "repeatCell": {
-            "range": {"sheetId": ws.id, "startRowIndex": 0, "endRowIndex": 1, "startColumnIndex": 0, "endColumnIndex": len(top10_headers)},
-            "cell": {"userEnteredFormat": {
-                "backgroundColor": hex_rgb("1a237e"),
-                "textFormat": {"foregroundColor": hex_rgb("ffffff"), "bold": True, "fontSize": 11},
-                "horizontalAlignment": "CENTER", "verticalAlignment": "MIDDLE"
-            }},
-            "fields": "userEnteredFormat"
-        }
-    })
-
-    # Top 10 Header Row (Row 2)
-    reqs.append({
-        "repeatCell": {
-            "range": {"sheetId": ws.id, "startRowIndex": 1, "endRowIndex": 2, "startColumnIndex": 0, "endColumnIndex": len(top10_headers)},
-            "cell": {"userEnteredFormat": {
-                "backgroundColor": hex_rgb("0d1b2a"),
-                "textFormat": {"foregroundColor": hex_rgb("ffffff"), "bold": True, "fontSize": 9},
-                "horizontalAlignment": "CENTER", "verticalAlignment": "MIDDLE"
-            }},
-            "fields": "userEnteredFormat"
-        }
-    })
-
-    # Top 10 Data Rows Formatting
-    for idx, r in enumerate(top10):
-        rn = idx + 2
-        # Rank (Col 0)
-        reqs.append({
-            "repeatCell": {
-                "range": {"sheetId": ws.id, "startRowIndex": rn, "endRowIndex": rn + 1, "startColumnIndex": 0, "endColumnIndex": 1},
-                "cell": {"userEnteredFormat": {"textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
-                "fields": "userEnteredFormat.textFormat.bold,userEnteredFormat.horizontalAlignment"
-            }
-        })
-        # Symbol (Col 1)
-        reqs.append(color_cell_req(ws.id, rn, 1, "eaf4fb", "1565c0", bold=True))
-        # Buying Zone (Col 2)
-        b_zone = str(r[C["buying_zone"]]).strip() if len(r) > C["buying_zone"] else ""
-        if b_zone in GITHUB_DATA_BUYING_ZONE_COLORS:
-            bg_b, fg_b = GITHUB_DATA_BUYING_ZONE_COLORS[b_zone]
-            reqs.append(color_cell_req(ws.id, rn, 2, bg_b, fg_b))
-        # Total Score (Col 3)
-        reqs.append({
-            "repeatCell": {
-                "range": {"sheetId": ws.id, "startRowIndex": rn, "endRowIndex": rn + 1, "startColumnIndex": 3, "endColumnIndex": 4},
-                "cell": {"userEnteredFormat": {"textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
-                "fields": "userEnteredFormat.textFormat.bold,userEnteredFormat.horizontalAlignment"
-            }
-        })
-        # CMP (Col 4) - Currency
-        reqs.append(color_cell_req(ws.id, rn, 4, "f1f8e9", "33691e", bold=False))
-        reqs += get_currency_format_reqs(ws.id, rn, rn + 1, 4, 5)
-        # Price Range (Col 5)
-        if b_zone in GITHUB_DATA_PRICE_RANGE_LIGHT_COLORS:
-            lbg, lfg = GITHUB_DATA_PRICE_RANGE_LIGHT_COLORS[b_zone]
-            reqs.append(color_cell_req(ws.id, rn, 5, lbg, lfg, bold=False))
-        # Portfolio Fit (Col 6)
-        fit_bg, fit_fg = top10_fit_styles[idx]
-        reqs.append(color_cell_req(ws.id, rn, 6, fit_bg, fit_fg, bold=True))
-        # Tranche Guidance (Col 7)
-        reqs.append(color_cell_req(ws.id, rn, 7, "f8f9fa", "495057", bold=False))
-        # Action (Col 8)
-        act = str(r[C["action"]]).strip() if len(r) > C["action"] else ""
-        if act in GITHUB_DATA_ACTION_COLORS:
-            bg_a, fg_a = GITHUB_DATA_ACTION_COLORS[act]
-            reqs.append(color_cell_req(ws.id, rn, 8, bg_a, fg_a))
-
-    # Main Watchlist Table (starts at index 13 when len(top10)==10: 0=title, 1=hdr, 2..11=top10, 12=blank, 13=group_banner, 14=col_hdr, 15..=data)
-    watchlist_start_idx = 2 + len(top10) + 1
+    reqs = [{"clearBasicFilter": {"sheetId": ws.id}}]
     reqs += build_github_data_format_requests(
-        ws.id, rows, start_row=watchlist_start_idx, freeze_rows=2, freeze_cols=1, tab_name=tab_name
+        ws.id, rows, start_row=0, freeze_rows=2, freeze_cols=1, tab_name=tab_name
     )
 
     try:
@@ -353,7 +211,7 @@ def write_future_buy_tab(sh, rows, tab_name="Future Buy", sector_weights=None, p
                   f"partially/un-styled until the next successful run.")
         raise
 
-    log.info(f"{tab_name} tab written and formatted with Top 10 Opportunity Callout ({len(rows)} rows)")
+    log.info(f"{tab_name} tab written and formatted ({len(rows)} rows)")
     return ws
 
 

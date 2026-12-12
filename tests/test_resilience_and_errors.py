@@ -147,10 +147,9 @@ class TestResilienceAndErrors(unittest.TestCase):
              patch("sheet_writer.batch_update_safe", side_effect=lambda sh, r: fb_reqs.extend(r)):
             future_buy_builder.write_future_buy_tab(self.mock_sh, sample_rows, tab_name="Future Buy")
 
-        # In GITHUB DATA: row i is at row_index 2 + i (sheet row 3 + i)
-        # In Future Buy: 5 rows means top10 has 5 items (indices 2..6), blank sep is index 7,
-        # group header is index 8, col header is index 9, data starts at index 10 (sheet row 11)
-        fb_data_start = 2 + len(sample_rows) + 1 + 2  # 10
+        # In both GITHUB DATA and Future Buy (Top 10 block removed):
+        # group header is index 0, col header is index 1, data starts at index 2 (sheet row 3)
+        fb_data_start = 2
         for row_idx in range(len(sample_rows)):
             gh_r = 2 + row_idx
             fb_r = fb_data_start + row_idx

@@ -200,17 +200,10 @@ class TestPhase4Features(unittest.TestCase):
             self.assertTrue(mock_update.called)
             written_data = mock_update.call_args_list[0][0][2]
 
-            self.assertEqual(written_data[0][0], "TOP 10 BUY OPPORTUNITIES")
-            headers = written_data[1]
-            self.assertEqual(headers[6], "Portfolio Fit")
-            self.assertEqual(headers[7], "Tranche Guidance")
-
-            data_row = written_data[2]
-            self.assertEqual(data_row[1], "INFY")
-            # Overweight sector warning
-            self.assertIn("Overweight (24.5%)", data_row[6])
-            # 2% Tranche for 1 Cr = ₹200,000
-            self.assertIn("₹200,000 (2.0%)", data_row[7])
+            # Top 10 Buy Opportunities block has been removed from Future Buy tab
+            self.assertNotEqual(written_data[0][0], "TOP 10 BUY OPPORTUNITIES")
+            self.assertEqual(written_data[1][0], "Symbol")
+            self.assertEqual(written_data[2][C["symbol"]], "INFY")
 
     # --------------------------------------------------------------------------
     # P1-3: High-Signal Tiered Telegram Alert Engine
