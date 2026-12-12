@@ -1693,6 +1693,15 @@ def append_sector_dashboard_rows(all_data: list, sector_data: dict, num_cols: in
             (ac_start_0, ac_end_0, 10, 11),
         ])
 
+    # ── 5. Visual Charts Canvas (Side-by-Side Pie & Bar in Cols A..L) ────────
+    all_data.append(pad([]))
+    chart_banner_idx = len(all_data)
+    meta["subbanner_rows"].append((chart_banner_idx, 12))
+    all_data.append(pad(["SECTOR ALLOCATION VISUALS — CURRENT MIX (PIE) & REBALANCING TARGETS (BAR)"]))
+    meta["chart_anchor_row"] = len(all_data)
+    for _ in range(19):
+        all_data.append(pad([]))
+
     return meta
 
 
@@ -2045,9 +2054,9 @@ def get_sector_dashboard_format_reqs(ws_id: int, meta: dict, num_cols: int) -> l
 
 def get_sector_chart_reqs(ws_id: int, meta: dict) -> list:
     """
-    Create native Google Sheets Donut Chart (Recommended Sector Allocation ₹) and
+    Create native Google Sheets Donut/Pie Chart (Current Sector Allocation ₹) and
     Grouped Horizontal Bar Chart (Actual vs Recommended Allocation %).
-    Anchored cleanly to Column W (index 22), clear of all 22 table columns.
+    Anchored visibly side-by-side in Columns A..L inside the dedicated visual canvas.
     """
     sec_rng = meta.get("sector_table_range")
     if not sec_rng:
@@ -2056,14 +2065,15 @@ def get_sector_chart_reqs(ws_id: int, meta: dict) -> list:
     if e_r <= s_r:
         return []
 
-    anchor_row = max(0, (meta.get("kpi_value_row") or s_r) - 1)
-    anchor_col = 22  # Column W — clear of all 22 columns (A..V)
+    anchor_row = meta.get("chart_anchor_row")
+    if anchor_row is None:
+        anchor_row = max(0, (meta.get("kpi_value_row") or s_r) - 1)
 
     donut_chart = {
         "addChart": {
             "chart": {
                 "spec": {
-                    "title": "Recommended Sector Allocation — Target Value (₹)",
+                    "title": "Current Sector Allocation (₹) — Actual Portfolio Mix",
                     "pieChart": {
                         "legendPosition": "RIGHT_LEGEND",
                         "pieHole": 0.45,
@@ -2082,7 +2092,7 @@ def get_sector_chart_reqs(ws_id: int, meta: dict) -> list:
                                 "sources": [{
                                     "sheetId": ws_id,
                                     "startRowIndex": s_r, "endRowIndex": e_r,
-                                    "startColumnIndex": 9, "endColumnIndex": 10,
+                                    "startColumnIndex": 3, "endColumnIndex": 4,
                                 }]
                             }
                         },
@@ -2090,9 +2100,9 @@ def get_sector_chart_reqs(ws_id: int, meta: dict) -> list:
                 },
                 "position": {
                     "overlayPosition": {
-                        "anchorCell": {"sheetId": ws_id, "rowIndex": anchor_row, "columnIndex": anchor_col},
-                        "widthPixels": 540,
-                        "heightPixels": 350,
+                        "anchorCell": {"sheetId": ws_id, "rowIndex": anchor_row, "columnIndex": 0},
+                        "widthPixels": 515,
+                        "heightPixels": 370,
                     }
                 },
             }
@@ -2156,9 +2166,9 @@ def get_sector_chart_reqs(ws_id: int, meta: dict) -> list:
                 },
                 "position": {
                     "overlayPosition": {
-                        "anchorCell": {"sheetId": ws_id, "rowIndex": anchor_row + 17, "columnIndex": anchor_col},
-                        "widthPixels": 540,
-                        "heightPixels": 390,
+                        "anchorCell": {"sheetId": ws_id, "rowIndex": anchor_row, "columnIndex": 6},
+                        "widthPixels": 530,
+                        "heightPixels": 370,
                     }
                 },
             }
