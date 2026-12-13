@@ -1043,13 +1043,20 @@ def write_portfolio(
                 all_data.append(pad_pnl([f"No trade records available for {broker_key}."]))
 
     father_sold_meta = {}
+    sunai_sold_meta = {}
     if tab_name == "Portfolio":
         try:
             import father_sold_analysis as _fsa
             father_sold_meta = _fsa.append_father_sold_section(all_data, len(headers))
+            sunai_sold_meta = _fsa.append_sunai_sold_section(
+                all_data,
+                len(headers),
+                name_map=locals().get("resolved_fund_map", fund_map),
+            )
         except Exception as e:
-            log.warning(f"Could not compute Father's Sold Stocks analysis for Portfolio tab: {e}", exc_info=True)
+            log.warning(f"Could not compute Sold Stocks analysis for Portfolio tab: {e}", exc_info=True)
             father_sold_meta = {}
+            sunai_sold_meta = {}
 
     # Clear any native conditional formatting rules & charts before updating
     try:
@@ -1513,13 +1520,16 @@ def write_portfolio(
         except Exception as e:
             log.warning(f"Sector dashboard formatting skipped: {e}")
 
-    # 9b. Father's Sold Stocks – Performance Analysis formatting
-    if father_sold_meta:
+    # 9b. Father's & Zerodha (Sunai) Sold Stocks – Performance Analysis formatting
+    if father_sold_meta or sunai_sold_meta:
         try:
             import father_sold_analysis as _fsa
-            reqs += _fsa.get_father_sold_format_reqs(ws.id, father_sold_meta, nc)
+            if father_sold_meta:
+                reqs += _fsa.get_father_sold_format_reqs(ws.id, father_sold_meta, nc)
+            if sunai_sold_meta:
+                reqs += _fsa.get_father_sold_format_reqs(ws.id, sunai_sold_meta, nc)
         except Exception as e:
-            log.warning(f"Father's sold stocks formatting skipped: {e}")
+            log.warning(f"Sold stocks formatting skipped: {e}")
 
     if reqs:
         sheet_writer.batch_update_safe(sh, reqs)

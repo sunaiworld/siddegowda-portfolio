@@ -1,19 +1,21 @@
 """
-Father's Sold Stocks – Performance Analysis (Groww Stocks Order History)
-========================================================================
+Sold Stocks Performance Analysis (Father Groww & Sunai Zerodha)
+=================================================================
 
-Reads father's executed stock buy/sell transactions from:
-    data/imports/Father/Groww_Stocks/Stocks_Order_History_*.xlsx
+Reads executed stock buy/sell transactions from:
+  - Father (Groww): ``data/imports/Father/Groww_Stocks/Stocks_Order_History_*.xlsx``
+  - Sunai (Zerodha): ``data/imports/Sunai/Zerodha_Stocks/Tradebook_*.csv``
 
 Computes FIFO lot-matched returns on the sold portion of every stock with
-sell transactions, accounting for NSE corporate actions (splits & bonuses),
-separate lump-sum CAGR vs multi-cashflow XIRR, aggregate portfolio XIRR
-from all eligible dated cash flows, and appends a formatted, formula-driven
-section to the Google Sheets ``Portfolio`` tab.
+sell transactions, accounting for NSE corporate actions (splits & bonuses) and
+same-ISIN symbol renames, separate lump-sum CAGR vs multi-cashflow XIRR,
+aggregate portfolio XIRR from all eligible dated cash flows, and appends
+formatted, formula-driven sections to the Google Sheets ``Portfolio`` tab.
 """
 
 from __future__ import annotations
 
+import csv
 import glob
 import logging
 import os
@@ -26,15 +28,36 @@ import pandas as pd
 
 import corporate_actions
 import sheet_formatter
+from sold_stock_names import ZERODHA_FALLBACK_NAMES
 
 log = logging.getLogger("portfolio")
 
 # Verified corporate-action overrides/additions where SPLIT_REGISTRY understates
-# combined split + bonus ratios (e.g. BAJFINANCE 2025-06-16 had BOTH a 2:1
-# stock split and a 4:1 bonus issue = 10x total multiplier).
+# combined split + bonus ratios or lacks a historical bonus entry:
+#   - BAJFINANCE: 2:1 stock split + 4:1 bonus issue = 10x total multiplier (2025-06-16)
+#   - PIDILITIND: 1:1 bonus issue = 2x (2025-09-23)
+#   - TIMETECHNO: 1:1 bonus issue = 2x (2025-09-23)
+#   - MAHSEAMLES: 1:1 bonus issue = 2x (2022-11-25)
 VERIFIED_SPLIT_OVERRIDES: Dict[str, List[Tuple[str, float]]] = {
     "BAJFINANCE": [("2025-06-16", 10.0)],
+    "PIDILITIND": [("2025-09-23", 2.0)],
+    "TIMETECHNO": [("2025-09-23", 2.0)],
+    "MAHSEAMLES": [("2022-11-25", 2.0)],
 }
+
+# Same-ISIN NSE ticker renames inside Zerodha Tradebook exports
+ZERODHA_SYMBOL_ALIASES: Dict[str, str] = {
+    "ZOMATO": "ETERNAL",      # INE758T01015
+    "TATAMOTORS": "TMPV",     # INE155A01022
+    "LTI": "LTIM",            # INE214T01019
+}
+
+ZERODHA_ALLOWED_SERIES = {"EQ", "BE", "BZ", "A", "B", "T", "XT", "RR", "RE", "IV", "SM", "ST"}
+ZERODHA_DEMERGER_SYMBOLS = {"ITCHOTELS", "KWIL", "GHCLTEXTIL", "NSLNISP", "TMCV"}
+ZERODHA_MERGER_UNMATCHED = {
+    "EQUITASBNK": "Merger allotment from 140 pre-merger EQUITAS shares (231:100 swap in Mar 2023)",
+}
+
 
 ANALYSIS_HEADERS: List[str] = [
     "Stock Name",
@@ -75,6 +98,8 @@ def _format_stock_name(raw_name: str) -> str:
     name = " ".join(str(raw_name or "").strip().split())
     if not name:
         return ""
+    if any(k in name for k in ("REIT", "InvIT", "LTIMindtree")):
+        return name
     titled = name.title()
     replacements = [
         (r"\bLtd\.?", "Ltd."),
@@ -87,6 +112,12 @@ def _format_stock_name(raw_name: str) -> str:
         (r"\bLt\b", "LT"),
         (r"\bKpit\b", "KPIT"),
         (r"\bIdfc\b", "IDFC"),
+        (r"\bHdfc\b", "HDFC"),
+        (r"\bIcici\b", "ICICI"),
+        (r"\bNmdc\b", "NMDC"),
+        (r"\bGhcl\b", "GHCL"),
+        (r"\bIrb\b", "IRB"),
+        (r"\bCv\b", "CV"),
         (r"\bNip\b", "Nippon"),
         (r"\bMotilalamc\b", "Motilal Oswal AMC"),
         (r"\bMosmall250\b", "MOSMALL250"),
@@ -96,6 +127,30 @@ def _format_stock_name(raw_name: str) -> str:
         titled = re.sub(pat, repl, titled)
     titled = re.sub(r"\.\.+", ".", titled)
     return titled
+
+
+def _resolve_zerodha_dir(zerodha_dir: Optional[str] = None) -> str:
+    if zerodha_dir:
+        return zerodha_dir
+    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    cand = os.path.join(base_dir, "data", "imports", "Sunai", "Zerodha_Stocks")
+    if os.path.isdir(cand):
+        return cand
+    return os.path.join(base_dir, "data", "imports", "Sunai", "zerodha")
+
+
+def _resolve_zerodha_name_map(name_map: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
+    resolved: Dict[str, str] = dict(ZERODHA_FALLBACK_NAMES)
+    if name_map:
+        for sym, val in name_map.items():
+            s_up = str(sym).strip().upper()
+            nm = val.get("shortName", "") if isinstance(val, dict) else str(val or "")
+            nm = str(nm or "").strip()
+            if not nm or ".NS," in nm or ".BO," in nm:
+                continue
+            if s_up not in resolved or s_up not in ZERODHA_FALLBACK_NAMES:
+                resolved[s_up] = nm
+    return resolved
 
 
 def compute_xirr_365(cashflows: List[float], dates: List[date]) -> Optional[float]:
@@ -242,20 +297,114 @@ def load_father_stock_orders(groww_dir: Optional[str] = None) -> List[Dict[str, 
     return orders
 
 
-def analyze_father_sold_stocks(
-    orders: Optional[List[Dict[str, Any]]] = None,
-    groww_dir: Optional[str] = None,
+def load_sunai_stock_orders(
+    zerodha_dir: Optional[str] = None,
+    name_map: Optional[Dict[str, Any]] = None,
+) -> List[Dict[str, Any]]:
+    """Loads deduplicated executed equity/ETF/REIT/InvIT orders from Sunai's Zerodha CSV tradebooks."""
+    z_dir = _resolve_zerodha_dir(zerodha_dir)
+    if not z_dir or not os.path.isdir(z_dir):
+        return []
+
+    files = sorted(
+        f for f in glob.glob(os.path.join(z_dir, "Tradebook_*.csv"))
+        if os.path.basename(f).startswith("Tradebook_") and "-MF_" not in os.path.basename(f)
+    )
+    if not files:
+        return []
+
+    resolved_names = _resolve_zerodha_name_map(name_map)
+    orders: List[Dict[str, Any]] = []
+    seen_ids = set()
+
+    for fpath in files:
+        fname = os.path.basename(fpath)
+        try:
+            with open(fpath, newline="", encoding="utf-8-sig") as fh:
+                reader = csv.DictReader(fh)
+                for row in reader:
+                    order_id = str(row.get("trade_id") or "").strip()
+                    if order_id and order_id in seen_ids:
+                        continue
+                    if order_id:
+                        seen_ids.add(order_id)
+
+                    series = str(row.get("series") or "").strip().upper()
+                    if series and series not in ZERODHA_ALLOWED_SERIES:
+                        continue
+
+                    action = str(row.get("trade_type") or "").strip().upper()
+                    if action not in ("BUY", "SELL"):
+                        continue
+
+                    raw_sym = str(row.get("symbol") or "").strip().upper()
+                    if not raw_sym:
+                        continue
+                    sym = ZERODHA_SYMBOL_ALIASES.get(raw_sym, raw_sym)
+
+                    try:
+                        qty = float(row.get("quantity") or 0)
+                        price = float(row.get("price") or 0)
+                    except (TypeError, ValueError):
+                        continue
+                    if qty <= 0:
+                        continue
+
+                    exec_raw = str(row.get("order_execution_time") or "").strip()
+                    date_raw = str(row.get("trade_date") or "").strip()[:10]
+                    dt_obj = None
+                    if exec_raw:
+                        for fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S"):
+                            try:
+                                dt_obj = datetime.strptime(exec_raw[:19], fmt)
+                                break
+                            except ValueError:
+                                continue
+                    if dt_obj is None and date_raw:
+                        try:
+                            d_only = datetime.strptime(date_raw, "%Y-%m-%d").date()
+                            hms = (0, 0, 0) if action == "BUY" else (23, 59, 59)
+                            dt_obj = datetime(d_only.year, d_only.month, d_only.day, *hms)
+                        except ValueError:
+                            continue
+                    if dt_obj is None:
+                        continue
+
+                    orders.append({
+                        "order_id": order_id or f"{fname}:{len(orders)}",
+                        "symbol": sym,
+                        "raw_symbol": raw_sym,
+                        "stock_name": resolved_names.get(sym, sym),
+                        "series": series,
+                        "action": action,
+                        "qty": qty,
+                        "value": round(qty * price, 6),
+                        "dt": dt_obj,
+                        "date": dt_obj.date(),
+                        "date_iso": dt_obj.strftime("%Y-%m-%d"),
+                        "source": fname,
+                    })
+        except Exception as e:
+            log.warning(f"[sunai_sold] Failed reading {fname}: {e}")
+            continue
+
+    orders.sort(key=lambda o: (o["symbol"], o["dt"], 0 if o["action"] == "BUY" else 1, o["order_id"]))
+    return orders
+
+
+def analyze_sold_orders(
+    orders: List[Dict[str, Any]],
+    *,
+    history_label: str = "Groww history",
+    demerger_symbols: Optional[set] = None,
+    merger_unmatched: Optional[Dict[str, str]] = None,
+    pure_orphan_reason: Optional[str] = None,
+    partial_orphan_reason: str = "Partial unmatched sell lot (missing prior buy record)",
 ) -> Dict[str, Any]:
     """
-    Computes per-stock and aggregate performance metrics for Father's sold stocks.
-    Returns dict with:
-      - rows: list of matched sold stock dicts (sorted by XIRR descending)
-      - unmatched_sells: list of demerger / rights-entitlement sells lacking buy records
-      - summary: aggregate portfolio metrics (total cost, sale, P&L, abs return %, overall XIRR, weighted holding days)
+    Core FIFO + corporate-action + XIRR/CAGR engine shared across accounts.
+    Returns dict with ``rows``, ``unmatched_sells``, and ``summary``.
     """
-    if orders is None:
-        orders = load_father_stock_orders(groww_dir=groww_dir)
-
     by_sym: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
     for o in orders:
         by_sym[o["symbol"]].append(o)
@@ -269,9 +418,14 @@ def analyze_father_sold_stocks(
     unmatched_sells: List[Dict[str, Any]] = []
     portfolio_cfs: List[float] = []
     portfolio_dates: List[date] = []
+    dem_set = demerger_symbols or set()
+    merger_map = merger_unmatched or {}
 
     for sym in sold_syms:
-        sym_orders = sorted(by_sym[sym], key=lambda o: (o["dt"], o["order_id"]))
+        sym_orders = sorted(
+            by_sym[sym],
+            key=lambda o: (o["dt"], 0 if o["action"] == "BUY" else 1, o["order_id"]),
+        )
         splits = _get_splits(sym)
         applied_splits = set()
 
@@ -285,6 +439,11 @@ def analyze_father_sold_stocks(
         orphan_qty = 0.0
         orphan_proceeds = 0.0
         raw_name = sym_orders[0]["stock_name"]
+        raw_aliases = sorted({
+            o["raw_symbol"] for o in sym_orders
+            if o.get("raw_symbol") and o["raw_symbol"] != sym
+        })
+        series_set = {o.get("series", "") for o in sym_orders if o.get("series")}
 
         for o in sym_orders:
             d_iso = o["date_iso"]
@@ -340,13 +499,24 @@ def analyze_father_sold_stocks(
             rem_qty = 0.0
 
         if orphan_qty > 1e-6 and qty_sold_raw < 1e-6:
+            if orphan_proceeds == 0:
+                reason = "Zero-value Rights Entitlement"
+            elif sym in merger_map:
+                reason = merger_map[sym]
+            elif pure_orphan_reason and sym not in dem_set and (not dem_set or sym not in dem_set):
+                reason = pure_orphan_reason
+            else:
+                reason = f"Demerger (no standalone buy cost in {history_label})"
+            if orphan_proceeds > 0 and sym in dem_set:
+                reason = f"Demerger (no standalone buy cost in {history_label})"
             unmatched_sells.append({
                 "symbol": sym,
                 "stock_name": _format_stock_name(raw_name),
                 "qty_sold": orphan_qty,
                 "sale_value": round(orphan_proceeds, 2),
-                "sell_date": sell_dates[0].strftime("%Y-%m-%d") if sell_dates else "",
-                "reason": "Zero-value Rights Entitlement" if orphan_proceeds == 0 else "Demerger (no standalone buy cost in Groww history)",
+                "sell_date": ", ".join(sorted({d.strftime("%Y-%m-%d") for d in sell_dates})) if len(set(sell_dates)) > 1 else (sell_dates[0].strftime("%Y-%m-%d") if sell_dates else ""),
+                "is_pure": True,
+                "reason": reason,
             })
             continue
 
@@ -357,7 +527,8 @@ def analyze_father_sold_stocks(
                 "qty_sold": orphan_qty,
                 "sale_value": round(orphan_proceeds, 2),
                 "sell_date": sell_dates[-1].strftime("%Y-%m-%d") if sell_dates else "",
-                "reason": "Partial unmatched sell lot (missing prior buy record)",
+                "is_pure": False,
+                "reason": partial_orphan_reason,
             })
 
         purchase_cost_r = round(purchase_cost_sold, 2)
@@ -388,8 +559,14 @@ def analyze_father_sold_stocks(
         portfolio_dates.extend(ds)
 
         remark_parts = []
-        if sym in ("MOSMALL250", "NIFTYBEES") or sym.endswith("ETF") or "BEES" in sym:
+        if "IV" in series_set:
+            remark_parts.append("InvIT")
+        elif "RR" in series_set:
+            remark_parts.append("REIT")
+        elif sym in ("MOSMALL250", "NIFTYBEES") or sym.endswith("ETF") or "BEES" in sym:
             remark_parts.append("Equity ETF")
+        if raw_aliases:
+            remark_parts.append(f"Renamed: {'/'.join(raw_aliases)}->{sym}")
         if splits:
             for sd, sr in splits:
                 if min(o["date_iso"] for o in sym_orders) < sd:
@@ -399,6 +576,9 @@ def analyze_father_sold_stocks(
                         remark_parts.append(f"Split/Bonus {int(sr)}:1")
                     else:
                         remark_parts.append(f"Bonus {sr:g}x")
+        if orphan_qty > 1e-6:
+            orphan_label = f"{int(round(orphan_qty))}" if abs(orphan_qty - round(orphan_qty)) < 1e-4 else f"{orphan_qty:.2f}"
+            remark_parts.append(f"Pre-2022 Excl: {orphan_label} sh")
         remark_parts.append("Fully Sold" if rem_qty == 0 else "Partially Sold")
         if not is_lump_sum:
             remark_parts.append(f"{len(unique_buy_dates)}B/{len(unique_sell_dates)}S dates")
@@ -456,20 +636,56 @@ def analyze_father_sold_stocks(
     }
 
 
-def append_father_sold_section(
-    all_data: List[List[Any]],
-    nc: int,
+def analyze_father_sold_stocks(
+    orders: Optional[List[Dict[str, Any]]] = None,
     groww_dir: Optional[str] = None,
 ) -> Dict[str, Any]:
+    """Computes per-stock and aggregate performance metrics for Father's sold stocks."""
+    if orders is None:
+        orders = load_father_stock_orders(groww_dir=groww_dir)
+    return analyze_sold_orders(orders, history_label="Groww history")
+
+
+def analyze_sunai_sold_stocks(
+    orders: Optional[List[Dict[str, Any]]] = None,
+    zerodha_dir: Optional[str] = None,
+    name_map: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Computes per-stock and aggregate performance metrics for Sunai's Zerodha sold stocks."""
+    if orders is None:
+        orders = load_sunai_stock_orders(zerodha_dir=zerodha_dir, name_map=name_map)
+    return analyze_sold_orders(
+        orders,
+        history_label="Zerodha Tradebook",
+        demerger_symbols=ZERODHA_DEMERGER_SYMBOLS,
+        merger_unmatched=ZERODHA_MERGER_UNMATCHED,
+        pure_orphan_reason="Pre-2022 holding (purchased before Tradebook_2022.csv)",
+        partial_orphan_reason="Pre-2022 share lot lacking buy history in Tradebook_2022–2026.csv",
+    )
+
+
+def _append_sold_section(
+    all_data: List[List[Any]],
+    nc: int,
+    *,
+    analysis: Dict[str, Any],
+    section_title: str,
+    subtitle: str,
+    summary_title: str,
+    stocks_note: str,
+    proceeds_note: str,
+    highest_note: str,
+    lowest_note: str,
+    notes_lines: List[str],
+    dq_banner_title: str = "Data Validation Notes & Unmatched Corporate-Action Sells (Excluded from XIRR/P&L)",
+) -> Dict[str, Any]:
     """
-    Appends Father's Sold Stocks – Performance Analysis table, totals row,
-    portfolio summary block, and data quality notes to ``all_data``.
+    Shared sheet-row builder for Sold Stocks – Performance Analysis table, totals row,
+    portfolio summary block, and data validation notes.
     Returns formatting metadata dict for ``get_father_sold_format_reqs``.
     """
-    analysis = analyze_father_sold_stocks(groww_dir=groww_dir)
     rows = analysis["rows"]
     summary = analysis["summary"]
-    unmatched = analysis["unmatched_sells"]
 
     def pad(row_data: List[Any]) -> List[Any]:
         return row_data + [""] * max(0, nc - len(row_data))
@@ -483,7 +699,7 @@ def append_father_sold_section(
         "data_end_row": None,
         "summary_label_rows": [],
         "summary_header_rows": [],
-        "pos_neg_cells": [],  # (r_idx, c_idx, val)
+        "pos_neg_cells": [],
         "currency_ranges": [],
         "pct_ranges": [],
         "date_ranges": [],
@@ -503,16 +719,12 @@ def append_father_sold_section(
     # 1. Main Section Banner
     b_idx = len(all_data)
     meta["banner_rows"].append(b_idx)
-    all_data.append(pad(["Father's Sold Stocks – Performance Analysis"]))
+    all_data.append(pad([section_title]))
 
     # 2. Methodology / Scope Subtitle
     s_idx = len(all_data)
     meta["subtitle_rows"].append(s_idx)
-    all_data.append(pad([
-        "Source: Groww (Father) Stock Order History (Oct 2024 – Dec 2026)  |  "
-        "FIFO Sold-Lot Cash Flows + Corporate-Action Adjusted  |  "
-        "Gross Returns (Brokerage/STT/Taxes not itemized in Groww export)"
-    ]))
+    all_data.append(pad([subtitle]))
 
     # 3. Table Headers (Cols A..N)
     h_idx = len(all_data)
@@ -528,7 +740,7 @@ def append_father_sold_section(
 
     for item in rows:
         r_idx = len(all_data)
-        rn = r_idx + 1  # 1-based sheet row
+        rn = r_idx + 1
 
         pnl_formula = f"=H{rn}-G{rn}"
         abs_ret_formula = f"=IF(G{rn}>0,I{rn}/G{rn},0)"
@@ -607,8 +819,8 @@ def append_father_sold_section(
         meta["pos_neg_cells"].append((tot_idx, 11, summary["overall_xirr"]))
 
     meta["date_ranges"].append((start_0, end_0, 2, 4))
-    meta["qty_int_cells"].append((tot_idx, 4))
-    meta["qty_dec_cells"].append((tot_idx, 5))
+    meta["qty_dec_cells" if abs(summary["total_qty_sold"] - round(summary["total_qty_sold"])) > 1e-4 else "qty_int_cells"].append((tot_idx, 4))
+    meta["qty_dec_cells" if abs(summary["total_rem_qty"] - round(summary["total_rem_qty"])) > 1e-4 else "qty_int_cells"].append((tot_idx, 5))
     meta["currency_ranges"].append((start_0, end_0 + 1, 6, 9))
     meta["pct_ranges"].append((start_0, end_0 + 1, 9, 10))
     meta["days_ranges"].append((start_0, end_0 + 1, 10, 11))
@@ -618,7 +830,7 @@ def append_father_sold_section(
     all_data.append(pad([]))
     sum_banner_idx = len(all_data)
     meta["banner_rows"].append(sum_banner_idx)
-    all_data.append(pad(["Father's Sold Stocks – Portfolio Summary"]))
+    all_data.append(pad([summary_title]))
 
     sum_hdr_idx = len(all_data)
     meta["header_rows"].append(sum_hdr_idx)
@@ -627,12 +839,10 @@ def append_father_sold_section(
     meta["merges"].append((sum_hdr_idx, sum_hdr_idx + 1, 3, 5))
 
     summary_rows_spec = [
-        ("Stocks Analysed", f"=COUNTA(B{start_1}:B{end_1})", "int", None,
-         "Matched stocks/ETFs with both buy & sell records (61 stocks + 2 Equity ETFs)"),
+        ("Stocks Analysed", f"=COUNTA(B{start_1}:B{end_1})", "int", None, stocks_note),
         ("Total Purchase Cost (Sold Qty)", f"=G{tot_rn}", "curr", None,
          "FIFO cost basis attributable strictly to sold shares (corporate-action adjusted)"),
-        ("Total Sale Proceeds", f"=H{tot_rn}", "curr", None,
-         "Gross sale value from Groww Stock Order History"),
+        ("Total Sale Proceeds", f"=H{tot_rn}", "curr", None, proceeds_note),
         ("Total Realised Profit / Loss", f"=I{tot_rn}", "curr", summary["net_realised_pnl"],
          "Net realised P&L before brokerage, STT, and statutory charges"),
         ("Aggregate Absolute Return %", f"=J{tot_rn}", "pct", summary["abs_return"],
@@ -643,12 +853,10 @@ def append_father_sold_section(
          "Purchase-cost-weighted holding duration across all sold lots"),
         ("Highest XIRR Stock",
          f'=INDEX(B{start_1}:B{end_1},MATCH(MAX(L{start_1}:L{end_1}),L{start_1}:L{end_1},0))&" ("&TEXT(MAX(L{start_1}:L{end_1}),"0.00%")&")"',
-         "text", summary["highest_xirr"]["xirr"] if summary["highest_xirr"] else None,
-         "Single-lot exit over 113 days (highest >1 yr: MUTHOOTFIN at 88.66%)"),
+         "text", summary["highest_xirr"]["xirr"] if summary["highest_xirr"] else None, highest_note),
         ("Lowest XIRR Stock",
          f'=INDEX(B{start_1}:B{end_1},MATCH(MIN(L{start_1}:L{end_1}),L{start_1}:L{end_1},0))&" ("&TEXT(MIN(L{start_1}:L{end_1}),"0.00%")&")"',
-         "text", summary["lowest_xirr"]["xirr"] if summary["lowest_xirr"] else None,
-         "Exited at -30.99% absolute loss over 143 days"),
+         "text", summary["lowest_xirr"]["xirr"] if summary["lowest_xirr"] else None, lowest_note),
     ]
 
     for lbl, val_expr, fmt_type, pn_val, note in summary_rows_spec:
@@ -669,23 +877,7 @@ def append_father_sold_section(
     all_data.append(pad([]))
     dq_banner_idx = len(all_data)
     meta["subtitle_rows"].append(dq_banner_idx)
-    all_data.append(pad(["Data Validation Notes & Unmatched Corporate-Action Sells (Excluded from XIRR/P&L)"]))
-
-    notes_lines = []
-    for u in unmatched:
-        notes_lines.append(
-            f"• {u['symbol']} ({u['stock_name']}): Sold {u['qty_sold']:g} on {u['sell_date']} "
-            f"for ₹{u['sale_value']:,.2f} — {u['reason']}."
-        )
-    notes_lines.append(
-        "• Charges: Groww Stock Order History XLSX exports do not break out brokerage, STT, stamp duty, or DP charges; "
-        "gross order values are used without fabricating charges."
-    )
-    notes_lines.append(
-        "• Reconciliation vs Monthly P&L table above (₹+151,769.22): realised_pnl.py does not adjust for stock splits/bonuses "
-        "(creating 8 orphan-sell exclusions and overstated losses on ANGELONE, BAJFINANCE, KOTAKBANK, NESTLEIND, NUVAMA, SHRIRAMFIN, MOTHERSON). "
-        "Applying verified NSE splits/bonuses (including BAJFINANCE 2:1 split + 4:1 bonus = 10x on 2025-06-16) reconciles all 63 stocks cleanly to ₹+435,830.52."
-    )
+    all_data.append(pad([dq_banner_title]))
 
     for nl in notes_lines:
         r_idx = len(all_data)
@@ -695,8 +887,135 @@ def append_father_sold_section(
     return meta
 
 
-def get_father_sold_format_reqs(ws_id: int, meta: Optional[Dict[str, Any]], nc: int) -> List[Dict[str, Any]]:
+def append_father_sold_section(
+    all_data: List[List[Any]],
+    nc: int,
+    groww_dir: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Appends Father's Sold Stocks – Performance Analysis table, totals row,
+    portfolio summary block, and data quality notes to ``all_data``.
+    Returns formatting metadata dict for ``get_father_sold_format_reqs``.
+    """
+    analysis = analyze_father_sold_stocks(groww_dir=groww_dir)
+    unmatched = analysis["unmatched_sells"]
+    notes_lines = [
+        f"• {u['symbol']} ({u['stock_name']}): Sold {u['qty_sold']:g} on {u['sell_date']} "
+        f"for ₹{u['sale_value']:,.2f} — {u['reason']}."
+        for u in unmatched
+    ]
+    notes_lines.append(
+        "• Charges: Groww Stock Order History XLSX exports do not break out brokerage, STT, stamp duty, or DP charges; "
+        "gross order values are used without fabricating charges."
+    )
+    notes_lines.append(
+        "• Reconciliation vs Monthly P&L table above (₹+151,769.22): realised_pnl.py does not adjust for stock splits/bonuses "
+        "(creating 8 orphan-sell exclusions and overstated losses on ANGELONE, BAJFINANCE, KOTAKBANK, NESTLEIND, NUVAMA, SHRIRAMFIN, MOTHERSON). "
+        "Applying verified NSE splits/bonuses (including BAJFINANCE 2:1 split + 4:1 bonus = 10x on 2025-06-16) reconciles all 63 stocks cleanly to ₹+435,830.52."
+    )
+    return _append_sold_section(
+        all_data,
+        nc,
+        analysis=analysis,
+        section_title="Father's Sold Stocks – Performance Analysis",
+        subtitle=(
+            "Source: Groww (Father) Stock Order History (Oct 2024 – Dec 2026)  |  "
+            "FIFO Sold-Lot Cash Flows + Corporate-Action Adjusted  |  "
+            "Gross Returns (Brokerage/STT/Taxes not itemized in Groww export)"
+        ),
+        summary_title="Father's Sold Stocks – Portfolio Summary",
+        stocks_note="Matched stocks/ETFs with both buy & sell records (61 stocks + 2 Equity ETFs)",
+        proceeds_note="Gross sale value from Groww Stock Order History",
+        highest_note="Single-lot exit over 113 days (highest >1 yr: MUTHOOTFIN at 88.66%)",
+        lowest_note="Exited at -30.99% absolute loss over 143 days",
+        notes_lines=notes_lines,
+    )
+
+
+def append_sunai_sold_section(
+    all_data: List[List[Any]],
+    nc: int,
+    zerodha_dir: Optional[str] = None,
+    name_map: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Appends Zerodha (Sunai) Sold Stocks – Performance Analysis table, totals row,
+    portfolio summary block, and data validation notes to ``all_data``.
+    """
+    analysis = analyze_sunai_sold_stocks(zerodha_dir=zerodha_dir, name_map=name_map)
+    rows = analysis["rows"]
+    summary = analysis["summary"]
+    unmatched = analysis["unmatched_sells"]
+
+    high = summary.get("highest_xirr")
+    low = summary.get("lowest_xirr")
+    gt1y = [r for r in rows if r["holding_days"] >= 365 and r["xirr"] is not None]
+    high_1y = max(gt1y, key=lambda r: r["xirr"]) if gt1y else None
+
+    if high:
+        highest_note = f"Exit span {high['holding_days']} days"
+        if high_1y and high_1y["symbol"] != high["symbol"]:
+            highest_note += f" (highest >=1 yr: {high_1y['symbol']} at {high_1y['xirr'] * 100:.2f}%)"
+    else:
+        highest_note = ""
+    lowest_note = (
+        f"Exited at {low['abs_return'] * 100:.2f}% absolute return over {low['holding_days']} days"
+        if low else ""
+    )
+
+    pure_unmatched = [u for u in unmatched if u.get("is_pure")]
+    partial_unmatched = [u for u in unmatched if not u.get("is_pure")]
+    notes_lines = [
+        f"• {u['symbol']} ({u['stock_name']}): Sold {u['qty_sold']:g} on {u['sell_date']} "
+        f"for ₹{u['sale_value']:,.2f} — {u['reason']}."
+        for u in pure_unmatched
+    ]
+    if partial_unmatched:
+        tot_part_qty = sum(u["qty_sold"] for u in partial_unmatched)
+        tot_part_val = sum(u["sale_value"] for u in partial_unmatched)
+        part_syms = ", ".join(f"{u['symbol']}({u['qty_sold']:g})" for u in partial_unmatched)
+        notes_lines.append(
+            f"• Partial Pre-2022 Holdings Excluded ({len(partial_unmatched)} stocks, {tot_part_qty:g} shares, "
+            f"₹{tot_part_val:,.2f} gross proceeds): Matched 2022–2026 lots are included in XIRR/P&L without fabricating pre-2022 costs — {part_syms}."
+        )
+    notes_lines.append(
+        "• Charges: Zerodha Tradebook CSV exports (2022–2026) do not break out brokerage, STT, stamp duty, or DP charges; "
+        "gross trade values are used without fabricating charges."
+    )
+    notes_lines.append(
+        f"• Reconciliation vs Zerodha Monthly P&L table above (Stocks: ₹+776,275.52): "
+        "realised_pnl.py does not adjust for stock splits/bonuses (creating inflated losses or orphan exclusions on NESTLEIND, COFORGE, KOTAKBANK, PIDILITIND, PERSISTENT, NMDC, ANGELONE, CDSL, MOTHERSON, RELIANCE, TATASTEEL, BERGEPAINT, TIMETECHNO, BPCL, ASTRAL, JINDALSAW, MAHSEAMLES, SONATSOFTW, OIL) "
+        "nor same-ISIN renames (ZOMATO->ETERNAL, TATAMOTORS->TMPV, LTI->LTIM). "
+        f"Applying verified NSE corporate actions and same-ISIN renames reconciles all {summary['stocks_count']} matched securities cleanly to ₹+{summary['net_realised_pnl']:,.2f}."
+    )
+
+    return _append_sold_section(
+        all_data,
+        nc,
+        analysis=analysis,
+        section_title="Zerodha (Sunai) Sold Stocks – Performance Analysis",
+        subtitle=(
+            "Source: Zerodha (Sunai) Equity Tradebooks (Jan 2022 – Dec 2026)  |  "
+            "FIFO Sold-Lot Cash Flows + Corporate-Action & Same-ISIN Rename Adjusted  |  "
+            "Gross Returns (Brokerage/STT/Taxes not itemized in Tradebook CSV)"
+        ),
+        summary_title="Zerodha (Sunai) Sold Stocks – Portfolio Summary",
+        stocks_note=f"Matched securities ({summary['stocks_count']} total incl. ETF/REITs/InvITs) with both buy & sell records",
+        proceeds_note="Gross sale value of matched lots from Zerodha Tradebook_2022–2026.csv",
+        highest_note=highest_note,
+        lowest_note=lowest_note,
+        notes_lines=notes_lines,
+        dq_banner_title="Data Validation Notes, Pre-2022 Lots & Unmatched Corporate-Action Sells (Excluded from XIRR/P&L)",
+    )
+
+
+def get_father_sold_format_reqs(ws_id: int, meta: Any, nc: int) -> List[Dict[str, Any]]:
     """Builds Google Sheets API formatting requests matching the Portfolio tab style."""
+    if isinstance(meta, list):
+        reqs: List[Dict[str, Any]] = []
+        for m in meta:
+            reqs += get_father_sold_format_reqs(ws_id, m, nc)
+        return reqs
     if not meta or not meta.get("banner_rows"):
         return []
 

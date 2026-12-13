@@ -149,6 +149,56 @@ class TestFatherSoldAnalysis(unittest.TestCase):
                 rng = r["mergeCells"]["range"]
                 self.assertFalse(rng["startColumnIndex"] < 1 < rng["endColumnIndex"])
 
+    def test_real_zerodha_sunai_data_reconciliation(self):
+        orders = fsa.load_sunai_stock_orders()
+        # Ensure MF tradebook files are excluded
+        self.assertTrue(all("-MF_" not in o["source"] for o in orders))
+        self.assertGreater(len(orders), 3000)
+
+        res = fsa.analyze_sunai_sold_stocks(orders=orders)
+        rows = res["rows"]
+        summary = res["summary"]
+        unmatched = res["unmatched_sells"]
+
+        self.assertEqual(summary["stocks_count"], 238)
+        self.assertEqual(len(rows), 238)
+        pure = [u for u in unmatched if u.get("is_pure")]
+        partial = [u for u in unmatched if not u.get("is_pure")]
+        self.assertEqual(len(pure), 7)
+        self.assertEqual(len(partial), 38)
+
+        self.assertAlmostEqual(summary["total_purchase_cost"], 6931162.03, places=2)
+        self.assertAlmostEqual(summary["total_sale_value"], 8265507.43, places=2)
+        self.assertAlmostEqual(summary["net_realised_pnl"], 1334345.40, places=2)
+        self.assertAlmostEqual(summary["overall_xirr"] * 100, 13.21, places=1)
+
+        # Verify same-ISIN renames & bonus reconciliations
+        by_sym = {r["symbol"]: r for r in rows}
+        self.assertEqual(by_sym["ETERNAL"]["qty_sold"], 725.0)
+        self.assertEqual(by_sym["ETERNAL"]["rem_qty"], 0.0)
+        self.assertEqual(by_sym["TMPV"]["qty_sold"], 169.0)
+        self.assertEqual(by_sym["TMPV"]["rem_qty"], 0.0)
+        self.assertEqual(by_sym["TIMETECHNO"]["rem_qty"], 0.0)
+        self.assertEqual(by_sym["MAHSEAMLES"]["rem_qty"], 0.0)
+        self.assertGreater(by_sym["PIDILITIND"]["realised_pnl"], 20000.0)
+        self.assertNotIn(".NS,", by_sym["EMBASSY"]["stock_name"])
+        self.assertNotIn(".NS,", by_sym["INDIGRID"]["stock_name"])
+
+        self.assertEqual(summary["highest_xirr"]["symbol"], "OIL")
+        self.assertEqual(summary["lowest_xirr"]["symbol"], "DREAMFOLKS")
+
+        # Verify sheet rows + formatting generation
+        all_data = []
+        meta = fsa.append_sunai_sold_section(all_data, 22)
+        self.assertEqual(all_data[meta["banner_rows"][0]][0], "Zerodha (Sunai) Sold Stocks – Performance Analysis")
+        self.assertGreater(len(all_data), 255)
+        reqs = fsa.get_father_sold_format_reqs(12345, [meta], 22)
+        self.assertGreater(len(reqs), 200)
+        for r in reqs:
+            if "mergeCells" in r:
+                rng = r["mergeCells"]["range"]
+                self.assertFalse(rng["startColumnIndex"] < 1 < rng["endColumnIndex"])
+
 
 if __name__ == "__main__":
     unittest.main()
