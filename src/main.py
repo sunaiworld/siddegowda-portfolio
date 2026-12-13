@@ -500,7 +500,19 @@ def run_portfolio_update(sh):
         health = portfolio_analytics.compute_portfolio_health(results, holdings, fund_map, dash)
         health_trend = portfolio_analytics.compute_health_trend(health["overall"], prev_health_score)
 
-        portfolio_analytics.write_dashboard_tab(sh, dash, changes, health, health_trend, drawdown_metrics)
+        perf_dashboard = None
+        try:
+            import performance_dashboard
+            perf_dashboard = performance_dashboard.compute_sunai_and_dad_performance(
+                prices=prices,
+                name_map=fund_map,
+            )
+        except Exception as e:
+            log.warning(f"Could not compute Sunai/Dad performance dashboard: {e}")
+
+        portfolio_analytics.write_dashboard_tab(
+            sh, dash, changes, health, health_trend, drawdown_metrics, perf_dashboard=perf_dashboard
+        )
 
         try:
             log.info("Recording daily history snapshot...")

@@ -427,7 +427,7 @@ def compute_portfolio_health(results, holdings, fund_map, dash):
     }
 
 
-def write_dashboard_tab(sh, dash, changes=None, health=None, health_trend=None, drawdown_metrics=None):
+def write_dashboard_tab(sh, dash, changes=None, health=None, health_trend=None, drawdown_metrics=None, perf_dashboard=None):
     """
     Redesigned Dashboard: KPI band -> Health Score -> Top-5 Allocation
     -> Sector Allocation (+ bar chart) -> Top Gainers/Losers -> Signals
@@ -464,7 +464,7 @@ def write_dashboard_tab(sh, dash, changes=None, health=None, health_trend=None, 
                 {"deleteEmbeddedObject": {"objectId": c["chartId"]}} for c in existing_charts
             ])
 
-    nc = 9  # widened from 4 to fit the Sector Allocation table's 8 columns (incl. concentration flag); other sections just leave the extra columns blank
+    nc = 11 if perf_dashboard else 9
     rows = []
     header_indices = []
     subheader_indices = []
@@ -472,6 +472,7 @@ def write_dashboard_tab(sh, dash, changes=None, health=None, health_trend=None, 
     currency_cells = []  # (r_idx, c_idx)
     pct_cells = []       # (r_idx, c_idx)
     signal_cells = []    # (r_idx, c_idx, signal_str)
+    extra_perf_callbacks = []
     kpi_band_row = None  # row index of the 4-up KPI value row, for larger font
     sector_table_rows = None  # (first_data_row_1idx, last_data_row_1idx) for the chart source range
 
@@ -853,9 +854,26 @@ def write_dashboard_tab(sh, dash, changes=None, health=None, health_trend=None, 
     elif changes is not None:
         add_row(["Today's Changes", "No prior trading day in History yet - check back tomorrow"], is_header=True)
 
+    # ── 10. Sunai & Dad Complete Performance Dashboards ──
+    if perf_dashboard:
+        try:
+            import performance_dashboard as _perf_dash
+            _perf_dash.append_performance_sections_to_dashboard(
+                perf_dashboard,
+                add_row=add_row,
+                currency_cells=currency_cells,
+                pct_cells=pct_cells,
+                pos_neg_cells=pos_neg_cells,
+                extra_format_reqs_cb=extra_perf_callbacks.append,
+            )
+        except Exception as e:
+            log.warning(f"Could not append Sunai/Dad performance sections to Dashboard: {e}")
+
     ws.update("A1", rows, value_input_option="RAW")
 
     widths = [220, 110, 100, 130, 130, 120, 100, 100, 120]
+    if nc > 9:
+        widths += [105, 340]
     reqs = sheet_formatter.clear_all_formatting_reqs(ws.id) + sheet_formatter.get_structural_format_reqs(
         ws.id, len(rows), nc, widths=widths, freeze_rows=0, freeze_cols=0)
 
@@ -902,6 +920,12 @@ def write_dashboard_tab(sh, dash, changes=None, health=None, health_trend=None, 
     for r_idx, c_idx, sig in signal_cells:
         req = sheet_formatter.color_action_signal(ws.id, r_idx - 1, c_idx, sig)
         if req: reqs.append(req)
+
+    for cb in extra_perf_callbacks:
+        try:
+            reqs += cb(ws.id, nc)
+        except Exception:
+            pass
 
     if reqs:
         sheet_writer.batch_update_safe(sh, reqs)
