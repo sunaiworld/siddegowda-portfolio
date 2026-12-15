@@ -429,12 +429,13 @@ def compute_portfolio_health(results, holdings, fund_map, dash):
 
 def write_dashboard_tab(sh, dash, changes=None, health=None, health_trend=None, drawdown_metrics=None, perf_dashboard=None):
     """
-    Redesigned Dashboard: KPI band -> Health Score -> Top-5 Allocation
-    -> Sector Allocation (+ bar chart) -> Top Gainers/Losers -> Signals
-    & Action Required -> Concentration Summary -> Today's Changes. No
-    per-symbol values are recomputed here — everything comes from
-    `dash` (built by compute_portfolio_dashboard, which itself reuses
-    portfolio_builder's combined_rows for anything money-related).
+    Redesigned Dashboard: KPI band -> Health Score -> Investment Source
+    Comparison -> Risk & Drawdown Monitor -> Top-5 Allocation -> Sector
+    Allocation (+ bar chart) -> Top Gainers/Losers -> Concentration
+    Summary -> Sunai & Dad Performance Dashboards. No per-symbol values
+    are recomputed here — everything comes from `dash` (built by
+    compute_portfolio_dashboard, which itself reuses portfolio_builder's
+    combined_rows for anything money-related).
 
     Row/column indexing convention used throughout this function:
     add_row() returns a 1-based row number matching the sheet's visible
@@ -471,7 +472,6 @@ def write_dashboard_tab(sh, dash, changes=None, health=None, health_trend=None, 
     pos_neg_cells = []   # (r_idx, c_idx, val)
     currency_cells = []  # (r_idx, c_idx)
     pct_cells = []       # (r_idx, c_idx)
-    signal_cells = []    # (r_idx, c_idx, signal_str)
     extra_perf_callbacks = []
     kpi_band_row = None  # row index of the 4-up KPI value row, for larger font
     sector_table_rows = None  # (first_data_row_1idx, last_data_row_1idx) for the chart source range
@@ -532,28 +532,9 @@ def write_dashboard_tab(sh, dash, changes=None, health=None, health_trend=None, 
         add_row([])
 
 
-    # ── 3.5 Portfolio Management & Source ────────
+    # ── 3.5 Investment Source Comparison ────────
     if "source_summary" in dash:
-        add_row(["Portfolio Management Summary"], is_header=True)
         ss = dash["source_summary"]
-        add_row(["Metric", "Value"], is_subheader=True)
-        add_row(["Total Holdings", dash["num_holdings"]])
-        add_row(["Self-Managed Holdings", ss.get("SELF", {}).get("count", 0)])
-        add_row(["Smallcase Holdings", ss.get("SMALLCASE", {}).get("count", 0)])
-        add_row(["ETF Holdings", ss.get("ETF", {}).get("count", 0)])
-        add_row(["Other / Legacy", ss.get("LEGACY", {}).get("count", 0) + ss.get("UNKNOWN", {}).get("count", 0)])
-        val = dash.get("portfolio_beta")
-        cov = dash.get("beta_covered_pct")
-        cov_str = f", {cov}% coverage" if cov is not None else ""
-        beta_label = f"{val} (vs NIFTY 50{cov_str})" if val is not None else "N/A"
-        add_row(["Portfolio Beta", beta_label])
-        val = dash.get("portfolio_xirr")
-        idx = add_row(["Portfolio XIRR", val if val is not None else "N/A"])
-        if val is not None:
-            pct_cells.append((idx, 1))
-            pos_neg_cells.append((idx, 1, val))
-        add_row([])
-
         add_row(["Investment Source Comparison"], is_header=True)
         add_row(["Source", "Holdings", "Invested", "Current Value", "P&L", "Return %"], is_subheader=True)
         for src in ["SELF", "SMALLCASE", "ETF", "LEGACY"]:
@@ -716,62 +697,7 @@ def write_dashboard_tab(sh, dash, changes=None, health=None, health_trend=None, 
             add_row(["(none)"])
         add_row([])
 
-
-        add_row(["Top Positive Portfolio Contributors", "Weight %", "Return %", "P&L", "Impact %"], is_subheader=True)
-        if dash.get("top_positive_impact"):
-            for r in dash["top_positive_impact"]:
-                r_idx = add_row([r["symbol"], r["wt_pct"], r["return_pct"], r["pnl"], r["portfolio_impact"]])
-                pct_cells.append((r_idx, 1))
-                pct_cells.append((r_idx, 2))
-                currency_cells.append((r_idx, 3))
-                pct_cells.append((r_idx, 4))
-                pos_neg_cells.append((r_idx, 2, r["return_pct"]))
-                pos_neg_cells.append((r_idx, 3, r["pnl"]))
-                pos_neg_cells.append((r_idx, 4, r["portfolio_impact"]))
-        else:
-            add_row(["(none)"])
-        add_row([])
-
-        add_row(["Top Negative Portfolio Contributors", "Weight %", "Return %", "P&L", "Impact %"], is_subheader=True)
-        if dash.get("top_negative_impact"):
-            for r in dash["top_negative_impact"]:
-                r_idx = add_row([r["symbol"], r["wt_pct"], r["return_pct"], r["pnl"], r["portfolio_impact"]])
-                pct_cells.append((r_idx, 1))
-                pct_cells.append((r_idx, 2))
-                currency_cells.append((r_idx, 3))
-                pct_cells.append((r_idx, 4))
-                pos_neg_cells.append((r_idx, 2, r["return_pct"]))
-                pos_neg_cells.append((r_idx, 3, r["pnl"]))
-                pos_neg_cells.append((r_idx, 4, r["portfolio_impact"]))
-        else:
-            add_row(["(none)"])
-        add_row([])
-
-        # ── 7. Portfolio Signals + Action Required ──
-        add_row(["Portfolio Signals"], is_header=True)
-        sc = dash.get("signal_counts", {})
-        signal_summary_row = [
-            f"HOLD: {sc.get('HOLD', 0)}",
-            f"BUY MORE@: {sc.get('BUY MORE', 0)}",
-            f"SELL - SL HIT: {sc.get('SELL - SL HIT', 0)}",
-            f"TARGET HIT: {sc.get('TARGET HIT - TRIM', 0)}",
-        ]
-        add_row(signal_summary_row, is_subheader=True)
-        add_row([])
-
-        add_row(["Action Required", "Signal", "P&L", "Return %"], is_subheader=True)
-        if dash.get("action_required"):
-            for r in dash["action_required"]:
-                sym_lbl = r.get("symbol_display", r.get("symbol", ""))
-                r_idx = add_row([sym_lbl, r["signal"], r["pnl"], r["return_pct"]])
-                currency_cells.append((r_idx, 2))
-                pct_cells.append((r_idx, 3))
-                signal_cells.append((r_idx, 1, r["signal"]))
-        else:
-            add_row(["(none — all holdings within Hold range)"])
-        add_row([])
-
-        # ── 8. Concentration / Summary ────────────
+        # ── 7. Concentration / Summary ────────────
         add_row(["Portfolio Summary"], is_header=True)
         add_row(["Number of Holdings", dash["num_holdings"]])
         if dash.get("largest_holding"):
@@ -825,36 +751,7 @@ def write_dashboard_tab(sh, dash, changes=None, health=None, health_trend=None, 
         currency_cells.append((idx, 1))
         add_row([])
 
-    # ── 9. Today's Changes (unchanged behaviour) ──
-    if changes and changes.get("prev_date"):
-        add_row([f"Today's Changes (vs {changes['prev_date']})"], is_header=True)
-        add_row([])
-
-        add_row(["Top Improvements", "Score Delta", "Action Change", "Priority"], is_subheader=True)
-        for i, c in enumerate(changes["top_improvements"], 1):
-            r_idx = add_row([f"{i}. {c['symbol']}", c['score_delta'], f"{c['prev_action']} → {c['today_action']}", c["priority"]])
-            pos_neg_cells.append((r_idx, 1, c['score_delta']))
-            add_row(["", f"Reason: {c['reason']}"])
-            add_row(["", f"Why: {c['why']}"])
-        if not changes["top_improvements"]:
-            add_row(["(none)"])
-
-        add_row([])
-        add_row(["Top Deteriorations", "Score Delta", "Action Change", "Priority"], is_subheader=True)
-        for i, c in enumerate(changes["top_deteriorations"], 1):
-            r_idx = add_row([f"{i}. {c['symbol']}", c['score_delta'], f"{c['prev_action']} → {c['today_action']}", c["priority"]])
-            pos_neg_cells.append((r_idx, 1, c['score_delta']))
-            add_row(["", f"Reason: {c['reason']}"])
-            add_row(["", f"Why: {c['why']}"])
-        if not changes["top_deteriorations"]:
-            add_row(["(none)"])
-
-        add_row([])
-        add_row([f"Unchanged Holdings: {changes['unchanged_count']}"])
-    elif changes is not None:
-        add_row(["Today's Changes", "No prior trading day in History yet - check back tomorrow"], is_header=True)
-
-    # ── 10. Sunai & Dad Complete Performance Dashboards ──
+    # ── 8. Sunai & Dad Complete Performance Dashboards ──
     if perf_dashboard:
         try:
             import performance_dashboard as _perf_dash
@@ -914,12 +811,6 @@ def write_dashboard_tab(sh, dash, changes=None, health=None, health_trend=None, 
 
     for r_idx, c_idx in pct_cells:
         reqs += sheet_formatter.get_percentage_format_reqs(ws.id, r_idx - 1, r_idx, c_idx, c_idx + 1)
-
-    # Action Required signal cells get the same subtle colour coding
-    # used on the Portfolio tab (soft red/blue/green), for consistency.
-    for r_idx, c_idx, sig in signal_cells:
-        req = sheet_formatter.color_action_signal(ws.id, r_idx - 1, c_idx, sig)
-        if req: reqs.append(req)
 
     for cb in extra_perf_callbacks:
         try:

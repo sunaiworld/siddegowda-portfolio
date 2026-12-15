@@ -148,6 +148,72 @@ class TestPhase4Features(unittest.TestCase):
         self.assertIn("Current Drawdown from ATH", content_str)
         self.assertIn("Max Historical Drawdown (MDD)", content_str)
 
+    @patch("sheet_writer.time.sleep", return_value=None)
+    def test_dashboard_omits_removed_sections_and_related_stocks(self, mock_sleep):
+        sh = MockSpreadsheet()
+        sh.add_worksheet("Dashboard")
+
+        dash = {
+            "portfolio_value": 15000000,
+            "invested_value": 12000000,
+            "total_pnl": 3000000,
+            "return_pct": 25.0,
+            "positions": [["RELIANCE", 1500000, 10.0, ""]],
+            "num_holdings": 1,
+            "top5_weight": 10.0,
+            "signal_counts": {"HOLD": 1, "BUY MORE": 1},
+            "action_required": [
+                {"symbol": "ACTION_STK", "symbol_display": "ACTION_STK", "signal": "BUY MORE", "pnl": 5000.0, "return_pct": 12.0}
+            ],
+            "source_summary": {"SELF": {"count": 1, "invested": 12000000, "value": 15000000}},
+            "sector_detail": [{"sector": "Energy", "count": 1, "weight_pct": 10.0, "invested": 12000000, "value": 15000000, "pnl": 3000000, "return_pct": 25.0, "beta": 1.1}],
+            "top_gainers": [{"symbol": "GAINER_STK", "pnl": 100000.0, "return_pct": 20.0}],
+            "top_losers": [{"symbol": "LOSER_STK", "pnl": -50000.0, "return_pct": -10.0}],
+            "top_positive_impact": [{"symbol": "POS_CONTRIB_STK", "wt_pct": 10.0, "return_pct": 20.0, "pnl": 100000.0, "portfolio_impact": 2.0}],
+            "top_negative_impact": [{"symbol": "NEG_CONTRIB_STK", "wt_pct": 5.0, "return_pct": -10.0, "pnl": -50000.0, "portfolio_impact": -0.5}],
+        }
+        changes = {
+            "prev_date": "20-Sep-2026",
+            "top_improvements": [{"symbol": "IMPR_STK", "score_delta": 5, "prev_action": "HOLD", "today_action": "BUY", "priority": "High", "reason": "Better val", "why": "PE drop"}],
+            "top_deteriorations": [{"symbol": "DETER_STK", "score_delta": -6, "prev_action": "BUY", "today_action": "HOLD", "priority": "High", "reason": "Lower score", "why": "Margin dip"}],
+            "unchanged_count": 10,
+        }
+
+        portfolio_analytics.write_dashboard_tab(sh, dash, changes=changes)
+        d_ws = sh.worksheet("Dashboard")
+        content_str = " ".join([str(cell) for row in d_ws._data for cell in row])
+
+        for removed in [
+            "Portfolio Management Summary",
+            "Top Positive Portfolio Contributors",
+            "Top Negative Portfolio Contributors",
+            "Portfolio Signals",
+            "Action Required",
+            "Today's Changes",
+            "Top Improvements",
+            "Top Deteriorations",
+            "Unchanged Holdings",
+            "POS_CONTRIB_STK",
+            "NEG_CONTRIB_STK",
+            "ACTION_STK",
+            "IMPR_STK",
+            "DETER_STK",
+        ]:
+            self.assertNotIn(removed, content_str)
+
+        for kept in [
+            "Investment Source Comparison",
+            "Top Holdings",
+            "RELIANCE",
+            "Sector Allocation",
+            "Top Gainers",
+            "GAINER_STK",
+            "Top Losers",
+            "LOSER_STK",
+            "Portfolio Summary",
+        ]:
+            self.assertIn(kept, content_str)
+
     def test_compute_portfolio_dashboard_xirr(self):
         holdings = {"RELIANCE": (10, 2500.0, 2000.0)}
         fund_map = {"RELIANCE": {"sector": "Energy", "beta": 1.1, "div": 1.5, "cmp": 2500.0}}
