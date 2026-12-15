@@ -27,7 +27,7 @@ from config import SHEET_ID, TECH_WORKERS
 from sheet_writer import get_gspread_client
 from telegram_alerts import send_telegram
 from github_data_builder import GITHUB_DATA_COLS, GITHUB_DATA_HEADER_NAMES, build_result_row, write_github_data
-from data_fetcher import fetch_prices_batch, fetch_technicals, fetch_rev_growth
+from data_fetcher import fetch_prices_batch, fetch_technicals, fetch_rev_growth, get_benchmark_context
 import fund_cache
 import news_engine.news_cache as news_cache
 
@@ -384,6 +384,7 @@ def main():
     changes = []
     processed_count = 0
     C = GITHUB_DATA_COLS
+    benchmark_ctx = get_benchmark_context()
 
     for sym in symbols:
         processed_count += 1
@@ -402,7 +403,8 @@ def main():
 
         try:
             new_row, archetype, tot_sc, final_action = build_result_row(
-                sym, cmp, f, tech, rev_gr, xirr_val="", news_data=nd
+                sym, cmp, f, tech, rev_gr, xirr_val="", news_data=nd,
+                benchmark_ctx=benchmark_ctx
             )
 
             # Preserve news fields if build_result_row left them blank but prev_raw had content

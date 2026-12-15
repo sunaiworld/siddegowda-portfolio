@@ -25,6 +25,7 @@ from config import *
 from score_engine import *
 from sheet_formatter import *
 from sheet_writer import *
+from valuation_volatility import evaluate_stock_framework
 import sheet_writer
 
 
@@ -51,8 +52,10 @@ GITHUB_DATA_COLS = {
     "strengths": 34, "weaknesses": 35,
     # Automated Scoring
     "quality": 36, "valuation": 37, "timing": 38, "total": 39,
-    # Final Decision (MUST stay last)
+    # Final Decision
     "buying_zone": 40, "price_range": 41, "action": 42,
+    # Akshat Shrivastava Framework: Valuation & Volatility
+    "valuation_assessment": 43, "volatility_assessment": 44,
 }
 
 # Header text per column key
@@ -75,6 +78,8 @@ GITHUB_DATA_HEADER_NAMES = {
     "news_summary":   "News Summary & Digest",
     "news_sentiment": "Sentiment & Score",
     "news_source":    "News Source",
+    "valuation_assessment": "Valuation",
+    "volatility_assessment": "Volatility",
 }
 
 # Column pixel width per key
@@ -97,6 +102,8 @@ GITHUB_DATA_COL_WIDTHS = {
     "news_summary":   260,
     "news_sentiment": 110,
     "news_source":     80,
+    "valuation_assessment": 320,
+    "volatility_assessment": 320,
 }
 
 # Group label → (start_key, end_key inclusive) using GITHUB_DATA_COLS keys.
@@ -109,7 +116,8 @@ GROUP_DEFS = [
     ("rev_growth",   "debt_eq",     "Group 5: Financial Health & Efficiency (Business quality)"),
     ("news_summary", "weaknesses",  "Group 6: Sentiment & Qualitative Data (News and SWOT)"),
     ("quality",      "total",       "Group 7: Automated Scoring (System's composite ratings)"),
-    ("buying_zone",  "action",      "Group 8: Final Decision (Actionable output - MUST be last)"),
+    ("buying_zone",  "action",      "Group 8: Final Decision (Actionable output)"),
+    ("valuation_assessment", "volatility_assessment", "Group 9: Valuation & Volatility Framework"),
 ]
 
 # ══════════════════════════════════════════════
@@ -119,7 +127,7 @@ GROUP_DEFS = [
 # scoring, and formatting identical everywhere.
 # xirr_val is left as "" for watchlist symbols (no holdings).
 # ══════════════════════════════════════════════
-def build_result_row(sym, cmp, f, tech, rev_gr, xirr_val="", news_data=None):
+def build_result_row(sym, cmp, f, tech, rev_gr, xirr_val="", news_data=None, benchmark_ctx=None, portfolio_ctx=None):
     sector   = f.get("sector", "")
     industry = f.get("industry", "")
     high52   = f.get("high52")
@@ -262,6 +270,13 @@ def build_result_row(sym, cmp, f, tech, rev_gr, xirr_val="", news_data=None):
     row[C["news_summary"]]   = summary_full
     row[C["news_sentiment"]] = sent_str
     row[C["news_source"]]    = nd.get("source", "")
+
+    val_text, vol_text, _ = evaluate_stock_framework(
+        sym, cmp, f=f, tech=tech, rev_gr=rev_gr, archetype=archetype,
+        benchmark_ctx=benchmark_ctx, portfolio_ctx=portfolio_ctx,
+    )
+    row[C["valuation_assessment"]]  = val_text
+    row[C["volatility_assessment"]] = vol_text
 
     return row, archetype, tot_sc, final_action
 

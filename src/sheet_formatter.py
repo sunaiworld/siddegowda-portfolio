@@ -98,6 +98,23 @@ GITHUB_DATA_PRICE_RANGE_LIGHT_COLORS = {
     "❌ WAIT":               ("fef2f0", "c62828"),
 }
 
+VALUATION_ASSESSMENT_COLORS = {
+    "Deeply Undervalued":   ("c6efce", "276221"),
+    "Undervalued":          ("d9ead3", "0b8043"),
+    "Fairly Valued":        ("fff2cc", "7f4f00"),
+    "Overvalued":           ("fde9d9", "c62828"),
+    "Extremely Overvalued": ("f4cccc", "990000"),
+    "Cannot Determine":     ("f1f1f1", "666666"),
+}
+
+VOLATILITY_ASSESSMENT_COLORS = {
+    "Low Volatility":      ("d9ead3", "0b8043"),
+    "Moderate Volatility": ("e8f0fe", "1967d2"),
+    "High Volatility":     ("fef3c7", "92400e"),
+    "Extreme Volatility":  ("fde9d9", "c62828"),
+    "Cannot Determine":    ("f1f1f1", "666666"),
+}
+
 
 # ══════════════════════════════════════════════
 # FORMAT HELPERS
@@ -226,6 +243,7 @@ def get_group_header_color_reqs(ws_id, group_ranges, frozen_cols=0, row_idx=0):
         ("ffe8d1", "b8860b"),  # Group 6: light orange
         ("e8e8f0", "424242"),  # Group 7: light blue-grey
         ("f3e5f5", "6a1b9a"),  # Group 8: light lavender
+        ("e0f2f1", "004d40"),  # Group 9: light mint-teal
     ]
     
     reqs = []
@@ -977,6 +995,37 @@ def build_github_data_format_requests(ws_id, rows, start_row=0, freeze_rows=2, f
 
         reqs.append(color_cell_req(ws_id, rn, C["news_summary"], "e8f5f9", "01579b", bold=False))
         reqs.append(color_cell_req(ws_id, rn, C["news_source"],  "f5f5f5", "757575", bold=False))
+
+        # Valuation & Volatility framework columns (subtle conditional colors + wrap)
+        val_txt = str(row[C["valuation_assessment"]]).strip() if len(row) > C["valuation_assessment"] else ""
+        for label, (vbg, vfg) in VALUATION_ASSESSMENT_COLORS.items():
+            if val_txt.startswith(label):
+                reqs.append(color_cell_req(ws_id, rn, C["valuation_assessment"], vbg, vfg, bold=False))
+                break
+
+        vol_txt = str(row[C["volatility_assessment"]]).strip() if len(row) > C["volatility_assessment"] else ""
+        for label, (vbg, vfg) in VOLATILITY_ASSESSMENT_COLORS.items():
+            if vol_txt.startswith(label):
+                reqs.append(color_cell_req(ws_id, rn, C["volatility_assessment"], vbg, vfg, bold=False))
+                break
+
+    if num_rows > 0:
+        for wrap_key in ("valuation_assessment", "volatility_assessment"):
+            if wrap_key in C:
+                col_i = C[wrap_key]
+                reqs.append({
+                    "repeatCell": {
+                        "range": {
+                            "sheetId": ws_id,
+                            "startRowIndex": data_start_idx,
+                            "endRowIndex": data_start_idx + num_rows,
+                            "startColumnIndex": col_i,
+                            "endColumnIndex": col_i + 1,
+                        },
+                        "cell": {"userEnteredFormat": {"wrapStrategy": "WRAP", "verticalAlignment": "MIDDLE"}},
+                        "fields": "userEnteredFormat.wrapStrategy,userEnteredFormat.verticalAlignment",
+                    }
+                })
 
     # 5. Default filter
     reqs.append({

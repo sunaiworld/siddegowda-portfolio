@@ -25,7 +25,7 @@ from config import *
 from sheet_formatter import *
 from github_data_builder import build_result_row
 from score_engine import *
-from data_fetcher import fetch_prices_batch, fetch_technicals, fetch_rev_growth
+from data_fetcher import fetch_prices_batch, fetch_technicals, fetch_rev_growth, get_benchmark_context
 
 
 
@@ -37,7 +37,7 @@ from data_fetcher import fetch_prices_batch, fetch_technicals, fetch_rev_growth
 # DATA are independent here and never touch holdings
 # or portfolio-value calculations.
 # ══════════════════════════════════════════════
-def process_watchlist_tab(sh, tab_name, symbols, nc_cache=None, shared_prices=None, shared_fund=None, shared_tech=None, shared_rev=None, sector_weights=None, portfolio_value=None):
+def process_watchlist_tab(sh, tab_name, symbols, nc_cache=None, shared_prices=None, shared_fund=None, shared_tech=None, shared_rev=None, sector_weights=None, portfolio_value=None, benchmark_ctx=None, holding_weights=None):
     if not symbols:
         log.warning(f"{tab_name}: no symbols configured, skipping")
         return []
@@ -94,6 +94,9 @@ def process_watchlist_tab(sh, tab_name, symbols, nc_cache=None, shared_prices=No
                     tech_map[sym] = {}
                     rev_map[sym] = None
 
+    if benchmark_ctx is None:
+        benchmark_ctx = get_benchmark_context()
+
     rows = []
     for sym in symbols:
         cmp = prices.get(sym)
@@ -106,9 +109,15 @@ def process_watchlist_tab(sh, tab_name, symbols, nc_cache=None, shared_prices=No
         rev_gr = rev_map.get(sym)
 
         nd = (nc_cache or {}).get(sym.upper(), {})
+        sec_name = f.get("sector") or ""
+        p_ctx = {
+            "position_wt_pct": (holding_weights or {}).get(sym),
+            "sector_wt_pct": (sector_weights or {}).get(sec_name) if sec_name else None,
+        }
 
         row, archetype, tot_sc, final_action = build_result_row(
-            sym, cmp, f, tech, rev_gr, xirr_val="", news_data=nd if nd else None
+            sym, cmp, f, tech, rev_gr, xirr_val="", news_data=nd if nd else None,
+            benchmark_ctx=benchmark_ctx, portfolio_ctx=p_ctx,
         )
         rows.append(row)
         news_tag = f" | News:{nd.get('sentiment','')}" if nd.get('sentiment') else ""
@@ -215,7 +224,7 @@ def write_future_buy_tab(sh, rows, tab_name="Future Buy", sector_weights=None, p
     return ws
 
 
-def process_all_watchlists(sh, nc_cache=None, shared_prices=None, shared_fund=None, shared_tech=None, shared_rev=None, sector_weights=None, portfolio_value=None):
+def process_all_watchlists(sh, nc_cache=None, shared_prices=None, shared_fund=None, shared_tech=None, shared_rev=None, sector_weights=None, portfolio_value=None, benchmark_ctx=None, holding_weights=None):
     all_rows = {}
     for tab_name, symbols in WATCHLISTS.items():
         try:
@@ -223,7 +232,8 @@ def process_all_watchlists(sh, nc_cache=None, shared_prices=None, shared_fund=No
                 sh, tab_name, symbols, nc_cache=nc_cache,
                 shared_prices=shared_prices, shared_fund=shared_fund,
                 shared_tech=shared_tech, shared_rev=shared_rev,
-                sector_weights=sector_weights, portfolio_value=portfolio_value
+                sector_weights=sector_weights, portfolio_value=portfolio_value,
+                benchmark_ctx=benchmark_ctx, holding_weights=holding_weights
             )
             all_rows[tab_name] = rows
         except Exception as e:

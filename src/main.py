@@ -301,6 +301,21 @@ def run_portfolio_update(sh):
     alerts = {"sl_breach": [], "target_hit": [], "strong_buy": [], "sell_watch": []}
     top_picks = []
 
+    # Pre-compute holding & sector weights + cached Indian benchmark context
+    holding_weights = {}
+    pre_sector_val = {}
+    if portfolio_live_value and portfolio_live_value > 0:
+        for h_sym, (h_qty, h_cmp, _) in holdings.items():
+            h_val = h_qty * h_cmp
+            holding_weights[h_sym] = round(h_val / portfolio_live_value * 100, 2)
+            h_sec = (fund_map.get(h_sym, {}) or {}).get("sector") or "Unknown"
+            pre_sector_val[h_sec] = pre_sector_val.get(h_sec, 0.0) + h_val
+    pre_sector_weights = {
+        sec: round(val / portfolio_live_value * 100, 2)
+        for sec, val in pre_sector_val.items()
+    } if portfolio_live_value and portfolio_live_value > 0 else {}
+    benchmark_ctx = get_benchmark_context()
+
     for sym in symbols:
         cmp = prices.get(sym)
         profiler.increment("Stocks processed")
@@ -313,9 +328,17 @@ def run_portfolio_update(sh):
         avg_buy, qty = get_avg_buy_and_qty(sym, trades)
         xirr_val = get_xirr(sym, trades, cmp)
         nd = nc_cache.get(sym.upper(), {})
+        sec_name = (f or {}).get("sector") or ""
+        p_ctx = {
+            "position_wt_pct": holding_weights.get(sym),
+            "sector_wt_pct": pre_sector_weights.get(sec_name) if sec_name else None,
+        }
 
         try:
-            row, archetype, tot_sc, final_action = build_result_row(sym, cmp, f, tech, rev_gr, xirr_val=xirr_val, news_data=nd)
+            row, archetype, tot_sc, final_action = build_result_row(
+                sym, cmp, f, tech, rev_gr, xirr_val=xirr_val, news_data=nd,
+                benchmark_ctx=benchmark_ctx, portfolio_ctx=p_ctx
+            )
         except Exception as e:
             log.error(f"[CHECKPOINT] build_result_row FAILED for {sym}: {e}", exc_info=True)
             raise
@@ -436,7 +459,8 @@ def run_portfolio_update(sh):
             sh, nc_cache=nc_cache,
             shared_prices=prices, shared_fund=fund_map,
             shared_tech=tech_map, shared_rev=rev_map,
-            sector_weights=sector_weights, portfolio_value=portfolio_live_value
+            sector_weights=sector_weights, portfolio_value=portfolio_live_value,
+            benchmark_ctx=benchmark_ctx, holding_weights=holding_weights
         )
 
     # ── Watchlist Opportunity Digest ───────────────────────────────────────────────

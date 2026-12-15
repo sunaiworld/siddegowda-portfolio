@@ -67,7 +67,10 @@ def get_or_fetch_fundamentals(sym, cache, max_age_days=7):
     and updates `cache` in place. Caller persists `cache` via
     save_cache() once per run, not once per symbol.
     """
-    from main import fetch_fundamentals  # lazy import — avoids circular import with main.py
+    try:
+        from data_fetcher import fetch_fundamentals
+    except ImportError:
+        from main import fetch_fundamentals  # fallback for legacy mocks
 
     sym = sym.upper()
     today = date.today()
@@ -75,7 +78,7 @@ def get_or_fetch_fundamentals(sym, cache, max_age_days=7):
     entry = cache.get(sym)
     if entry:
         fdate, data = entry
-        if (today - fdate).days < max_age_days and data:
+        if (today - fdate).days < max_age_days and data and data.get("_schema_v", 1) >= 2:
             return data
 
     data = fetch_fundamentals(sym)

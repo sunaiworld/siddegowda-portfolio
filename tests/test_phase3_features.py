@@ -339,12 +339,12 @@ class TestFutureBuyTop10OpportunityBlock(unittest.TestCase):
 class TestCondensedNewsColumns(unittest.TestCase):
     """Tests for P2-1: Condensed News Columns in GITHUB DATA."""
 
-    def test_github_data_cols_contiguous_43_columns(self):
-        """GITHUB_DATA_COLS must have exactly 43 contiguous columns from 0 to 42."""
+    def test_github_data_cols_contiguous_45_columns(self):
+        """GITHUB_DATA_COLS must have exactly 45 contiguous columns from 0 to 44."""
         C = github_data_builder.GITHUB_DATA_COLS
-        self.assertEqual(len(C), 43)
+        self.assertEqual(len(C), 45)
         indices = sorted(C.values())
-        self.assertEqual(indices, list(range(43)))
+        self.assertEqual(indices, list(range(45)))
 
         self.assertEqual(C["symbol"], 0)
         self.assertEqual(C["day_chg_pct"], 11)
@@ -358,6 +358,10 @@ class TestCondensedNewsColumns(unittest.TestCase):
         self.assertEqual(C["quality"], 36)
         self.assertEqual(C["total"], 39)
         self.assertEqual(C["action"], 42)
+        self.assertEqual(C["valuation_assessment"], 43)
+        self.assertEqual(C["volatility_assessment"], 44)
+        self.assertEqual(github_data_builder.GITHUB_DATA_HEADER_NAMES["valuation_assessment"], "Valuation")
+        self.assertEqual(github_data_builder.GITHUB_DATA_HEADER_NAMES["volatility_assessment"], "Volatility")
 
     def test_build_result_row_condenses_news_fields(self):
         """build_result_row properly condenses digest+reason and sentiment+score."""
