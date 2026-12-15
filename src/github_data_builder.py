@@ -35,27 +35,26 @@ import sheet_writer
 # without re-deriving indices.
 # ══════════════════════════════════════════════
 GITHUB_DATA_COLS = {
-    # Identity & Size
+    # Identity, Valuation, Volatility & Size
     "symbol": 0, "sector": 1, "industry": 2, "archetype": 3,
-    "econ_sens": 4, "inv_role": 5, "mcap": 6,
+    "econ_sens": 4, "valuation_assessment": 5, "volatility_assessment": 6,
+    "inv_role": 7, "mcap": 8,
     # Price Position
-    "low52": 7, "cmp": 8, "high52": 9, "pct_high": 10,
+    "low52": 9, "cmp": 10, "high52": 11, "pct_high": 12,
     # Immediate Momentum & Risk
-    "day_chg_pct": 11, "return_1w": 12, "return_1m": 13, "return_3m": 14, "return_6m": 15, "trend": 16, "technical_setup": 17,
-    "rsi": 18, "vol_spike": 19, "beta": 20,
-    # Valuation
-    "eps": 21, "pe": 22, "bv": 23, "pb": 24, "div": 25, "fair_val": 26,
+    "day_chg_pct": 13, "return_1w": 14, "return_1m": 15, "return_3m": 16, "return_6m": 17, "trend": 18, "technical_setup": 19,
+    "rsi": 20, "vol_spike": 21, "beta": 22,
+    # Valuation Metrics
+    "eps": 23, "pe": 24, "bv": 25, "pb": 26, "div": 27, "fair_val": 28,
     # Financial Health & Efficiency
-    "rev_growth": 27, "roe": 28, "roa": 29, "debt_eq": 30,
+    "rev_growth": 29, "roe": 30, "roa": 31, "debt_eq": 32,
     # Sentiment & Qualitative Data
-    "news_summary": 31, "news_sentiment": 32, "news_source": 33,
-    "strengths": 34, "weaknesses": 35,
+    "news_summary": 33, "news_sentiment": 34, "news_source": 35,
+    "strengths": 36, "weaknesses": 37,
     # Automated Scoring
-    "quality": 36, "valuation": 37, "timing": 38, "total": 39,
-    # Final Decision
-    "buying_zone": 40, "price_range": 41, "action": 42,
-    # Akshat Shrivastava Framework: Valuation & Volatility
-    "valuation_assessment": 43, "volatility_assessment": 44,
+    "quality": 38, "valuation": 39, "timing": 40, "total": 41,
+    # Final Decision (MUST stay last)
+    "buying_zone": 42, "price_range": 43, "action": 44,
 }
 
 # Header text per column key
@@ -102,22 +101,21 @@ GITHUB_DATA_COL_WIDTHS = {
     "news_summary":   260,
     "news_sentiment": 110,
     "news_source":     80,
-    "valuation_assessment": 320,
-    "volatility_assessment": 320,
+    "valuation_assessment": 540,
+    "volatility_assessment": 540,
 }
 
 # Group label → (start_key, end_key inclusive) using GITHUB_DATA_COLS keys.
 # Drives the merged banner row written above the normal column headers.
 GROUP_DEFS = [
-    ("symbol",       "mcap",        "Group 1: Identity & Size (Know what you're looking at)"),
+    ("symbol",       "mcap",        "Group 1: Identity, Valuation, Volatility & Size"),
     ("low52",        "pct_high",    "Group 2: Price Position (Where is it right now?)"),
     ("day_chg_pct",  "beta",        "Group 3: Immediate Momentum & Risk (Short-term action)"),
     ("eps",          "fair_val",    "Group 4: Valuation (Is the price justified?)"),
     ("rev_growth",   "debt_eq",     "Group 5: Financial Health & Efficiency (Business quality)"),
     ("news_summary", "weaknesses",  "Group 6: Sentiment & Qualitative Data (News and SWOT)"),
     ("quality",      "total",       "Group 7: Automated Scoring (System's composite ratings)"),
-    ("buying_zone",  "action",      "Group 8: Final Decision (Actionable output)"),
-    ("valuation_assessment", "volatility_assessment", "Group 9: Valuation & Volatility Framework"),
+    ("buying_zone",  "action",      "Group 8: Final Decision (Actionable output - MUST be last)"),
 ]
 
 # ══════════════════════════════════════════════

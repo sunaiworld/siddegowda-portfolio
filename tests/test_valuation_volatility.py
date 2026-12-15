@@ -47,7 +47,7 @@ class TestValuationFramework(unittest.TestCase):
         res = vv.assess_valuation("TCS", 2630.0, f, tech=tech, rev_gr=11.2, archetype="QUALITY_GROWTH")
         self.assertIn(res["label"], ("Undervalued", "Deeply Undervalued"))
         self.assertIn("PE 18.4x", res["text"])
-        self.assertIn("Fwd est 16.4x", res["text"])
+        self.assertIn("Fwd 16.4x", res["text"])
         self.assertIsNotNone(res["hist_pe_median"])
         self.assertGreater(res["mos_pct"], 10.0)
 
@@ -63,7 +63,7 @@ class TestValuationFramework(unittest.TestCase):
         res = vv.assess_valuation("TRAPCO", 1800.0, f, tech={}, rev_gr=-8.0, archetype="INDUSTRIAL_CAPEX")
         self.assertTrue(res["fwd_trap"])
         self.assertEqual(res["reliability"], "Low")
-        self.assertIn("rebound", res["text"].lower())
+        self.assertIn("unverified", res["text"].lower())
 
     def test_extremely_overvalued_stock(self):
         f = {
@@ -189,10 +189,36 @@ class TestVolatilityAndDecisionFramework(unittest.TestCase):
         )
         C = github_data_builder.GITHUB_DATA_COLS
         self.assertEqual(len(row), 45)
+        self.assertEqual(C["valuation_assessment"], C["econ_sens"] + 1)
+        self.assertEqual(C["volatility_assessment"], C["econ_sens"] + 2)
         self.assertTrue(row[C["valuation_assessment"]].startswith(("Undervalued", "Deeply Undervalued", "Fairly Valued")))
         self.assertTrue(row[C["volatility_assessment"]].startswith(("Low Volatility", "Moderate Volatility")))
         self.assertEqual(len(monthly_snapshot.GITHUB_DATA_HISTORY_HEADERS), 2 + 45)
         self.assertEqual(len(monthly_snapshot.FUTURE_BUY_HISTORY_HEADERS), 5 + 45)
+
+        reqs = sheet_formatter.build_github_data_format_requests(1, [row], start_row=0, tab_name="GITHUB DATA")
+        val_col = C["valuation_assessment"]
+        vol_col = C["volatility_assessment"]
+        val_color_reqs = [
+            r for r in reqs if "repeatCell" in r
+            and r["repeatCell"]["range"].get("startColumnIndex") == val_col
+            and r["repeatCell"]["range"].get("endColumnIndex") == val_col + 1
+            and "fontSize" in r["repeatCell"]["cell"].get("userEnteredFormat", {}).get("textFormat", {})
+        ]
+        self.assertTrue(len(val_color_reqs) == 1)
+        self.assertEqual(val_color_reqs[0]["repeatCell"]["cell"]["userEnteredFormat"]["textFormat"]["fontSize"], 7)
+        clip_reqs = [
+            r for r in reqs if "repeatCell" in r
+            and r["repeatCell"]["range"].get("startColumnIndex") in (val_col, vol_col)
+            and r["repeatCell"]["cell"].get("userEnteredFormat", {}).get("wrapStrategy") == "CLIP"
+        ]
+        self.assertEqual(len(clip_reqs), 2)
+        row_height_reqs = [
+            r for r in reqs if "updateDimensionProperties" in r
+            and r["updateDimensionProperties"]["range"].get("dimension") == "ROWS"
+            and r["updateDimensionProperties"]["range"].get("startIndex") == 2
+        ]
+        self.assertEqual(row_height_reqs[0]["updateDimensionProperties"]["properties"]["pixelSize"], 21)
 
 
 if __name__ == "__main__":

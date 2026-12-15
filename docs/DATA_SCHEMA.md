@@ -75,4 +75,4 @@ The reference worksheet `"GITHUB DATA"` contains 38 columns (0-indexed indices):
 | **36** | Quantity | Float | Total holding shares (calculated) |
 | **37** | Avg Buy Price | Float | Average purchase price (calculated) |
 
-Note: Current runtime `GITHUB DATA` and `Future Buy` tabs use the 45-column `GITHUB_DATA_COLS` schema (`0..44`), appending **Valuation** (`43`) and **Volatility** (`44`) after `Final Action` (`42`).
+Note: Current runtime `GITHUB DATA` and `Future Buy` tabs use the 45-column `GITHUB_DATA_COLS` schema (`0..44`), with **Valuation** (`5`) and **Volatility** (`6`) placed immediately after `Economic Sensitivity` (`4`).

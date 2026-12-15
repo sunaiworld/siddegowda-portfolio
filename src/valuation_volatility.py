@@ -425,30 +425,36 @@ def assess_valuation(sym, cmp, f, tech=None, rev_gr=None, archetype="DEFAULT", p
     else:
         label = "Extremely Overvalued"
 
-    # ── 3. Concise, stock-specific explanation ─────────────────────────────────
-    parts = [f"CMP {_fmt_price(cmp_v, currency)} vs est. intrinsic ~{_fmt_price(intrinsic_val, currency)} ({mos_pct:+.0f}% MoS)"]
+    # ── 3. Concise, single-line stock-specific explanation (fits at font size 7) ─
+    parts = [f"{_fmt_price(cmp_v, currency)} vs est. ~{_fmt_price(intrinsic_val, currency)} ({mos_pct:+.0f}% MoS)"]
 
-    mult_bits = [method_tag]
+    mult_bits = [method_tag.replace(" vs fair ", "/fair ").replace(" (fair ", " (f.")]
     if fwd_pe and fwd_pe > 0:
-        mult_bits.append(f"Fwd est {fwd_pe:.1f}x")
+        mult_bits.append(f"Fwd {fwd_pe:.1f}x")
     if hist_pe_med:
         mult_bits.append(f"{hist_yrs}Y med {hist_pe_med:.1f}x")
     parts.append(", ".join(mult_bits))
 
     qual_bits = []
     if pat_cagr is not None:
-        qual_bits.append(f"PAT CAGR {pat_cagr:+.0f}%")
+        qual_bits.append(f"PAT {pat_cagr:+.0f}%")
     elif earnings_gr is not None:
-        qual_bits.append(f"Earn {earnings_gr:+.0f}% YoY")
+        qual_bits.append(f"Earn {earnings_gr:+.0f}%")
     if roe is not None:
         qual_bits.append(f"ROE {roe:.0f}%")
     if rel_notes:
-        qual_bits.append("; ".join(list(dict.fromkeys(rel_notes))[:3]))
+        short_notes = [
+            n.replace("low Fwd PE assumes unverified rebound", "low Fwd PE unverified")
+             .replace("patchy multi-yr PAT", "patchy PAT")
+             .replace("discount reflects earnings risk", "earn. risk")
+            for n in list(dict.fromkeys(rel_notes))[:2]
+        ]
+        qual_bits.append("; ".join(short_notes))
     else:
-        qual_bits.append(f"{reliability} earn. reliability")
-    parts.append(" | ".join(qual_bits))
+        qual_bits.append(f"{reliability} rel.")
+    parts.append(", ".join(qual_bits))
 
-    text = f"{label} - {'; '.join(parts)}."
+    text = f"{label} - {' | '.join(parts)}"
     return {
         "label": label,
         "text": text,
@@ -519,32 +525,32 @@ def _decision_guidance(val_label, vol_label, reliability, portfolio_ctx=None):
     # Position/sector concentration guardrail
     cap_note = ""
     if pos_wt is not None and pos_wt >= 5.0:
-        cap_note = f"Held at {pos_wt:.1f}% (>=5% cap); avoid over-sizing"
+        cap_note = f"Held {pos_wt:.1f}% (>=5% cap); don't over-size"
     elif sec_wt is not None and sec_wt > 20.0:
-        cap_note = f"Sector overweight ({sec_wt:.1f}%); keep additions selective"
+        cap_note = f"Sec {sec_wt:.1f}% OW; selective"
 
     if val_label == "Cannot Determine":
-        return cap_note or "Avoid sizing up without valuation clarity"
+        return cap_note or "Monitor price; avoid sizing up"
 
     if val_label == "Deeply Undervalued" and vol_label == "Extreme Volatility":
-        return "Investigate fundamental/earnings catalyst before buying"
+        return "Investigate fundamental/earnings catalyst first"
 
     if val_label in ("Deeply Undervalued", "Undervalued"):
         if vol_label in ("High Volatility", "Extreme Volatility"):
-            base = "Potential opportunity; stagger buys in tranches after confirming thesis"
+            base = "Stagger buys in tranches after thesis check"
         else:
-            base = "Attractive staggered accumulation candidate"
+            base = "Attractive staggered accumulation"
         return f"{base} ({cap_note})" if cap_note else base
 
     if val_label == "Fairly Valued":
         if vol_label in ("High Volatility", "Extreme Volatility"):
-            return "Wait for calmer base or better entry near support"
-        return cap_note or "Hold / monitor; deploy gradually only on dips"
+            return "Wait for calmer base near support"
+        return cap_note or "Hold/monitor; buy on dips"
 
     # Overvalued or Extremely Overvalued
     if vol_label in ("High Volatility", "Extreme Volatility"):
-        return "Avoid fresh buying; assess downside risk"
-    return "Avoid chasing; consider trimming if overweight"
+        return "Avoid fresh buying; assess downside"
+    return "Avoid chasing; trim if overweight"
 
 
 def assess_volatility(
@@ -634,19 +640,19 @@ def assess_volatility(
     elif mkt_1m is not None:
         attrib = f"in line with {mkt_name} ({mkt_1m:+.1f}% 1M)"
 
-    # ── 3. Concise explanation + Akshat decision strategy ──────────────────────
+    # ── 3. Concise single-line explanation + Akshat decision strategy ─────────
     stats_bits = []
     if dd_52w is not None:
-        stats_bits.append(f"{dd_52w:+.1f}% off 52W high")
-    stats_bits.append(f"1Y vol {vol_1y:.0f}%")
+        stats_bits.append(f"{dd_52w:+.0f}% 52W hi")
+    stats_bits.append(f"Vol {vol_1y:.0f}%")
     if beta is not None:
         stats_bits.append(f"Beta {beta:.2f}")
 
     levels_bits = []
     if support:
-        levels_bits.append(f"Supp ~{_fmt_price(support, currency)}")
+        levels_bits.append(f"Supp {_fmt_price(support, currency)}")
     if resistance:
-        levels_bits.append(f"Res ~{_fmt_price(resistance, currency)}")
+        levels_bits.append(f"Res {_fmt_price(resistance, currency)}")
 
     guidance = _decision_guidance(
         val_res.get("label", "Cannot Determine"),
@@ -657,14 +663,14 @@ def assess_volatility(
 
     body_parts = [", ".join(stats_bits)]
     if attrib:
-        body_parts.append(attrib)
+        body_parts.append(attrib.replace("broad market weak", "mkt weak").replace("stock-specific pullback", "stock-specific"))
     if levels_bits:
         body_parts.append("/".join(levels_bits))
     body_parts.append(guidance)
 
     return {
         "label": vol_label,
-        "text": f"{vol_label} - {'; '.join(body_parts)}.",
+        "text": f"{vol_label} - {' | '.join(body_parts)}",
         "vol_1y": vol_1y,
         "beta": beta,
     }
