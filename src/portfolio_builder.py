@@ -1101,8 +1101,9 @@ def write_portfolio(
         gd_rows = gd_ws.get_all_values()
         if len(gd_rows) > 2:
             hdr = gd_rows[1]
-            s_idx = hdr.index("Symbol") if "Symbol" in hdr else 0
-            m_idx = hdr.index("Mkt Cap Cr") if "Mkt Cap Cr" in hdr else 6
+            from github_data_builder import GITHUB_DATA_COLS
+            s_idx = hdr.index("Symbol") if "Symbol" in hdr else GITHUB_DATA_COLS["symbol"]
+            m_idx = hdr.index("Mkt Cap Cr") if "Mkt Cap Cr" in hdr else GITHUB_DATA_COLS["mcap"]
             for g_row in gd_rows[2:]:
                 if len(g_row) > max(s_idx, m_idx):
                     s_name = g_row[s_idx].strip().upper()

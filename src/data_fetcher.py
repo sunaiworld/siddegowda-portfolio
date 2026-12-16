@@ -35,6 +35,39 @@ _NIFTY_HISTORY = None
 _INDEX_HISTORY_CACHE = {}
 _INDEX_CACHE_LOCK = threading.Lock()
 _BENCHMARK_CTX_CACHE = None
+_FX_RATE_CACHE = {}
+_FX_CACHE_LOCK = threading.Lock()
+
+
+def get_fx_to_inr(currency):
+    """Thread-safe, once-per-run cached FX rate to convert `currency` -> INR."""
+    curr = str(currency or "INR").strip().upper()
+    if not curr or curr == "INR":
+        return 1.0
+    with _FX_CACHE_LOCK:
+        if curr in _FX_RATE_CACHE:
+            return _FX_RATE_CACHE[curr]
+
+    rate = None
+    try:
+        profiler.increment("Yahoo requests")
+        fx_ticker = f"{curr}INR=X"
+        df = yf.download(fx_ticker, period="5d", interval="1d", progress=False, threads=False)
+        s = _extract_1d_series(df, "Close")
+        if len(s) >= 1 and float(s.iloc[-1]) > 0:
+            rate = float(s.iloc[-1])
+        else:
+            info = yf.Ticker(fx_ticker).info or {}
+            cand = info.get("regularMarketPrice") or info.get("previousClose")
+            if cand and float(cand) > 0:
+                rate = float(cand)
+    except Exception as e:
+        log.warning(f"Failed to fetch FX rate for {curr}INR=X: {e}")
+
+    with _FX_CACHE_LOCK:
+        if rate is not None:
+            _FX_RATE_CACHE[curr] = rate
+    return rate
 
 INDIAN_SECTOR_INDICES = {
     "^NSEBANK":           "Nifty Bank",
@@ -416,8 +449,21 @@ def fetch_fundamentals(sym, retries=3):
                 else None
             )
 
-            # Multi-year annual financials for earnings reliability & historical P/E
+            # Multi-year annual financials for earnings reliability, historical P/E, and DCF
             ni_history, op_inc_history, rev_history = {}, {}, {}
+            ebit_history, da_history, capex_history, ocf_history, fcf_history = {}, {}, {}, {}, {}
+            eff_tax_rate = None
+            interest_expense = None
+            stockholders_equity = None
+            bs_total_debt = None
+            bs_cash = None
+            invested_capital = None
+            minority_interest = None
+
+            trading_curr = str(info.get("currency", "INR") or "INR").upper()
+            fin_curr = str(info.get("financialCurrency") or trading_curr).upper()
+            stmt_fx = 1.0
+
             is_etf_sym = (
                 info.get("quoteType") == "ETF"
                 or "BEES" in sym.upper()
@@ -425,29 +471,127 @@ def fetch_fundamentals(sym, retries=3):
                 or sym.upper() in ("ICICIB22", "CPSEETF", "SETFNIF50", "GOLDBEES", "NIFTYBEES")
             )
             if not is_etf_sym:
+                shares_raw = info.get("sharesOutstanding") or None
+                trailing_eps_raw = info.get("trailingEps") or None
+                fin = None
                 try:
                     fin = tk.financials
-                    if fin is not None and not fin.empty:
-                        if "Net Income" in fin.index:
-                            for dt_col, val in fin.loc["Net Income"].dropna().items():
-                                ni_history[str(dt_col.year)] = float(val)
-                        if "Operating Income" in fin.index:
-                            for dt_col, val in fin.loc["Operating Income"].dropna().items():
-                                op_inc_history[str(dt_col.year)] = float(val)
-                        rev_key = "Total Revenue" if "Total Revenue" in fin.index else ("Operating Revenue" if "Operating Revenue" in fin.index else None)
-                        if rev_key:
-                            for dt_col, val in fin.loc[rev_key].dropna().items():
-                                rev_history[str(dt_col.year)] = float(val)
                 except Exception as fin_e:
                     log.debug(f"financials extract failed {sym}: {fin_e}")
 
+                # Detect whether statement values are actually in fin_curr (e.g. INFY in USD)
+                # vs already converted to INR (e.g. HCLTECH reports INR statements despite fin_curr=USD).
+                if fin_curr != trading_curr and trading_curr == "INR":
+                    fx_cand = get_fx_to_inr(fin_curr)
+                    if fx_cand and fx_cand > 1.0:
+                        if fin is not None and not fin.empty and "Net Income" in fin.index and shares_raw and trailing_eps_raw:
+                            ni_s = fin.loc["Net Income"].dropna()
+                            if not ni_s.empty and abs(float(ni_s.iloc[0])) > 0:
+                                ni_per_sh = float(ni_s.iloc[0]) / float(shares_raw)
+                                if ni_per_sh != 0 and abs(float(trailing_eps_raw) / ni_per_sh) > 10.0:
+                                    stmt_fx = fx_cand
+                                else:
+                                    stmt_fx = 1.0
+                            else:
+                                stmt_fx = fx_cand
+                        else:
+                            stmt_fx = fx_cand
+
+                if fin is not None and not fin.empty:
+                    try:
+                        if "Net Income" in fin.index:
+                            for dt_col, val in fin.loc["Net Income"].dropna().items():
+                                ni_history[str(dt_col.year)] = float(val) * stmt_fx
+                        if "Operating Income" in fin.index:
+                            for dt_col, val in fin.loc["Operating Income"].dropna().items():
+                                op_inc_history[str(dt_col.year)] = float(val) * stmt_fx
+                        ebit_key = "Operating Income" if "Operating Income" in fin.index else ("EBIT" if "EBIT" in fin.index else None)
+                        if ebit_key:
+                            for dt_col, val in fin.loc[ebit_key].dropna().items():
+                                ebit_history[str(dt_col.year)] = float(val) * stmt_fx
+                        rev_key = "Total Revenue" if "Total Revenue" in fin.index else ("Operating Revenue" if "Operating Revenue" in fin.index else None)
+                        if rev_key:
+                            for dt_col, val in fin.loc[rev_key].dropna().items():
+                                rev_history[str(dt_col.year)] = float(val) * stmt_fx
+
+                        if "Pretax Income" in fin.index and "Tax Provision" in fin.index:
+                            tax_ratios = []
+                            for dt_col in fin.columns:
+                                pt = fin.loc["Pretax Income", dt_col]
+                                tx = fin.loc["Tax Provision", dt_col]
+                                if pd.notna(pt) and pd.notna(tx) and float(pt) > 0 and float(tx) >= 0:
+                                    tax_ratios.append(float(tx) / float(pt))
+                            if tax_ratios:
+                                eff_tax_rate = round(max(0.15, min(0.35, statistics.median(tax_ratios))), 4)
+
+                        if "Interest Expense" in fin.index:
+                            ie_s = fin.loc["Interest Expense"].dropna()
+                            if not ie_s.empty:
+                                interest_expense = abs(float(ie_s.iloc[0])) * stmt_fx
+                    except Exception as fin_e:
+                        log.debug(f"financials parse failed {sym}: {fin_e}")
+
+                try:
+                    cf = tk.cashflow
+                    if cf is not None and not cf.empty:
+                        da_key = "Depreciation And Amortization" if "Depreciation And Amortization" in cf.index else ("Depreciation" if "Depreciation" in cf.index else None)
+                        if da_key:
+                            for dt_col, val in cf.loc[da_key].dropna().items():
+                                da_history[str(dt_col.year)] = float(val) * stmt_fx
+                        if "Capital Expenditure" in cf.index:
+                            for dt_col, val in cf.loc["Capital Expenditure"].dropna().items():
+                                capex_history[str(dt_col.year)] = abs(float(val)) * stmt_fx
+                        if "Operating Cash Flow" in cf.index:
+                            for dt_col, val in cf.loc["Operating Cash Flow"].dropna().items():
+                                ocf_history[str(dt_col.year)] = float(val) * stmt_fx
+                        if "Free Cash Flow" in cf.index:
+                            for dt_col, val in cf.loc["Free Cash Flow"].dropna().items():
+                                fcf_history[str(dt_col.year)] = float(val) * stmt_fx
+                except Exception as cf_e:
+                    log.debug(f"cashflow extract failed {sym}: {cf_e}")
+
+                try:
+                    bs = tk.balance_sheet
+                    if bs is not None and not bs.empty:
+                        for eq_key in ("Stockholders Equity", "Common Stock Equity", "Total Equity Gross Minority Interest"):
+                            if eq_key in bs.index:
+                                eq_s = bs.loc[eq_key].dropna()
+                                if not eq_s.empty:
+                                    stockholders_equity = float(eq_s.iloc[0]) * stmt_fx
+                                    break
+                        if "Total Debt" in bs.index:
+                            td_s = bs.loc["Total Debt"].dropna()
+                            if not td_s.empty:
+                                bs_total_debt = float(td_s.iloc[0]) * stmt_fx
+                        for cash_key in ("Cash Cash Equivalents And Short Term Investments", "Cash And Cash Equivalents"):
+                            if cash_key in bs.index:
+                                c_s = bs.loc[cash_key].dropna()
+                                if not c_s.empty:
+                                    bs_cash = float(c_s.iloc[0]) * stmt_fx
+                                    break
+                        if "Invested Capital" in bs.index:
+                            ic_s = bs.loc["Invested Capital"].dropna()
+                            if not ic_s.empty:
+                                invested_capital = float(ic_s.iloc[0]) * stmt_fx
+                        if "Minority Interest" in bs.index:
+                            mi_s = bs.loc["Minority Interest"].dropna()
+                            if not mi_s.empty:
+                                minority_interest = max(0.0, float(mi_s.iloc[0]) * stmt_fx)
+                except Exception as bs_e:
+                    log.debug(f"balance_sheet extract failed {sym}: {bs_e}")
+
             peg_raw = info.get("pegRatio") or info.get("trailingPegRatio")
+            info_fx = get_fx_to_inr(fin_curr) if (fin_curr != trading_curr and trading_curr == "INR") else 1.0
+            if info_fx is None:
+                info_fx = 1.0
 
             return {
                 "shortName": info.get("shortName", ""),
                 "sector":   info.get("sector", ""),
                 "industry": info.get("industry", ""),
                 "currency": info.get("currency", "INR"),
+                "financial_currency": fin_curr,
+                "fx_to_inr": stmt_fx,
                 "high52":   info.get("fiftyTwoWeekHigh") or None,
                 "low52":    info.get("fiftyTwoWeekLow")  or None,
                 "mcap_cr":  mcap_cr,
@@ -467,21 +611,33 @@ def fetch_fundamentals(sym, retries=3):
                 "payout_ratio": round(info.get("payoutRatio", 0) * 100, 2) if info.get("payoutRatio") else None,
                 "div_yield_5y": round(info.get("fiveYearAvgDividendYield", 0), 2) if info.get("fiveYearAvgDividendYield") else None,
                 "div_rate": div_rate_raw or None,
-                "fcf": info.get("freeCashflow") or None,
-                "ocf": info.get("operatingCashflow") or None,
+                "fcf": (info.get("freeCashflow") * info_fx) if info.get("freeCashflow") else None,
+                "ocf": (info.get("operatingCashflow") * info_fx) if info.get("operatingCashflow") else None,
                 "earnings_growth": round(info.get("earningsGrowth", 0) * 100, 2) if info.get("earningsGrowth") is not None else None,
                 "yf_rev_growth": round(info.get("revenueGrowth", 0) * 100, 2) if info.get("revenueGrowth") is not None else None,
                 "target_mean_price": round(info.get("targetMeanPrice", 0), 2) if info.get("targetMeanPrice") else None,
                 "analyst_count": info.get("numberOfAnalystOpinions") or None,
                 "shares_outstanding": info.get("sharesOutstanding") or None,
-                "total_debt": info.get("totalDebt") or None,
-                "total_cash": info.get("totalCash") or None,
+                "total_debt": (info.get("totalDebt") * info_fx) if info.get("totalDebt") else None,
+                "total_cash": (info.get("totalCash") * info_fx) if info.get("totalCash") else None,
                 "profit_margins": round(info.get("profitMargins", 0) * 100, 2) if info.get("profitMargins") is not None else None,
                 "operating_margins": round(info.get("operatingMargins", 0) * 100, 2) if info.get("operatingMargins") is not None else None,
                 "ni_history": ni_history,
                 "op_inc_history": op_inc_history,
                 "rev_history": rev_history,
-                "_schema_v": 2,
+                "ebit_history": ebit_history,
+                "da_history": da_history,
+                "capex_history": capex_history,
+                "ocf_history": ocf_history,
+                "fcf_history": fcf_history,
+                "eff_tax_rate": eff_tax_rate,
+                "interest_expense": interest_expense,
+                "stockholders_equity": stockholders_equity,
+                "bs_total_debt": bs_total_debt,
+                "bs_cash": bs_cash,
+                "invested_capital": invested_capital,
+                "minority_interest": minority_interest,
+                "_schema_v": 3,
             }
         except Exception as e:
             err_s = str(e)
@@ -495,16 +651,89 @@ def fetch_fundamentals(sym, retries=3):
     return {}
 
 
+def _extract_sorted_rev_series(df):
+    """Extract sorted [(Timestamp/date, float)] newest-first from financials or quarterly_financials."""
+    if df is None or df.empty:
+        return [], None
+    rev_key = (
+        "Total Revenue" if "Total Revenue" in df.index
+        else ("Operating Revenue" if "Operating Revenue" in df.index else None)
+    )
+    if not rev_key:
+        return [], None
+    series = df.loc[rev_key].dropna()
+    items = []
+    for dt_col, val in series.items():
+        try:
+            fval = float(val)
+            if not (math.isnan(fval) or math.isinf(fval)):
+                items.append((dt_col, fval))
+        except (TypeError, ValueError):
+            continue
+    items.sort(key=lambda x: x[0], reverse=True)
+    return items, rev_key
+
+
 def fetch_rev_growth(sym):
+    """
+    Compute comparable YoY Revenue Growth % = ((Current / Previous) - 1) * 100.
+
+    Priority:
+    1. Annual financials ('Total Revenue' or 'Operating Revenue'), comparing the two
+       most recent comparable fiscal years (~300-430 days apart, previous revenue > 0).
+    2. Quarterly financials fallback (same quarter 1 year earlier, ~330-400 days apart).
+    3. yfinance info['revenueGrowth'] fallback.
+
+    Returns float (rounded to 2 decimals) or None if unavailable (reason logged).
+    """
+    sym_u = str(sym or "").strip().upper()
+    if "BEES" in sym_u or sym_u.endswith("ETF") or sym_u in ("ICICIB22", "CPSEETF", "SETFNIF50", "GOLDBEES", "NIFTYBEES"):
+        log.info(f"Rev Growth% unavailable for {sym_u}: ETF/index basket")
+        return None
+
+    ticker_sym = sym_u if (sym_u.endswith(".NS") or sym_u.endswith(".BO")) else f"{sym_u}.NS"
     try:
         profiler.increment("Yahoo requests")
-        fin = yf.Ticker(sym + ".NS").financials
-        if fin is not None and not fin.empty and "Total Revenue" in fin.index:
-            rv = fin.loc["Total Revenue"].dropna()
-            if len(rv) >= 2:
-                return round((rv.iloc[0] - rv.iloc[1]) / abs(rv.iloc[1]) * 100, 2)
+        tk = yf.Ticker(ticker_sym)
+
+        # 1. Primary: Annual YoY comparison
+        fin = tk.financials
+        annual_items, rev_key = _extract_sorted_rev_series(fin)
+        if len(annual_items) >= 2:
+            d_curr, r_curr = annual_items[0]
+            for d_prev, r_prev in annual_items[1:]:
+                try:
+                    days_diff = (d_curr - d_prev).days
+                except Exception:
+                    days_diff = 365
+                if 300 <= days_diff <= 430 and r_prev > 0:
+                    return round(((r_curr / r_prev) - 1.0) * 100.0, 2)
+
+        # 2. Fallback: Quarterly YoY (same quarter 1 year prior)
+        qfin = tk.quarterly_financials
+        q_items, q_rev_key = _extract_sorted_rev_series(qfin)
+        if len(q_items) >= 2:
+            d_curr, r_curr = q_items[0]
+            for d_prev, r_prev in q_items[1:]:
+                try:
+                    days_diff = (d_curr - d_prev).days
+                except Exception:
+                    days_diff = 0
+                if 330 <= days_diff <= 400 and r_prev > 0:
+                    log.info(f"Rev Growth% for {sym_u} derived from comparable YoY quarter ({d_curr.strftime('%Y-%m-%d')} vs {d_prev.strftime('%Y-%m-%d')}, {q_rev_key})")
+                    return round(((r_curr / r_prev) - 1.0) * 100.0, 2)
+
+        # 3. Last-resort fallback: Yahoo info['revenueGrowth']
+        info = tk.info or {}
+        if info.get("revenueGrowth") is not None:
+            rg_val = round(float(info["revenueGrowth"]) * 100.0, 2)
+            log.info(f"Rev Growth% for {sym_u} derived from yfinance info.revenueGrowth ({rg_val}%)")
+            return rg_val
+
+        fin_keys = list(fin.index) if (fin is not None and not fin.empty) else []
+        log.info(f"Rev Growth% unavailable for {sym_u}: no comparable annual/quarterly revenue periods (fin_rows={len(fin_keys)}, rev_key={rev_key})")
     except Exception as e:
-        log.debug(f"fetch_rev_growth failed for {sym}: {e}")
+        log.warning(f"fetch_rev_growth failed for {sym_u}: {type(e).__name__}: {e}")
     return None
 
 

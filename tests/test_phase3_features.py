@@ -339,28 +339,32 @@ class TestFutureBuyTop10OpportunityBlock(unittest.TestCase):
 class TestCondensedNewsColumns(unittest.TestCase):
     """Tests for P2-1: Condensed News Columns in GITHUB DATA."""
 
-    def test_github_data_cols_contiguous_45_columns(self):
-        """GITHUB_DATA_COLS must have exactly 45 contiguous columns from 0 to 44."""
+    def test_github_data_cols_contiguous_46_columns(self):
+        """GITHUB_DATA_COLS must have exactly 46 contiguous columns from 0 to 45."""
         C = github_data_builder.GITHUB_DATA_COLS
-        self.assertEqual(len(C), 45)
+        self.assertEqual(len(C), 46)
         indices = sorted(C.values())
-        self.assertEqual(indices, list(range(45)))
+        self.assertEqual(indices, list(range(46)))
 
         self.assertEqual(C["symbol"], 0)
         self.assertEqual(C["econ_sens"], 4)
-        self.assertEqual(C["valuation_assessment"], 5)
-        self.assertEqual(C["volatility_assessment"], 6)
-        self.assertEqual(C["day_chg_pct"], 13)
-        self.assertEqual(C["return_1w"], 14)
-        self.assertEqual(C["return_1m"], 15)
-        self.assertEqual(C["return_3m"], 16)
-        self.assertEqual(C["return_6m"], 17)
-        self.assertEqual(C["news_summary"], 33)
-        self.assertEqual(C["news_sentiment"], 34)
-        self.assertEqual(C["news_source"], 35)
-        self.assertEqual(C["quality"], 38)
-        self.assertEqual(C["total"], 41)
-        self.assertEqual(C["action"], 44)
+        self.assertEqual(C["day_chg_pct"], 11)
+        self.assertEqual(C["return_1w"], 12)
+        self.assertEqual(C["return_1m"], 13)
+        self.assertEqual(C["return_3m"], 14)
+        self.assertEqual(C["return_6m"], 15)
+        self.assertEqual(C["fair_val"], 26)
+        self.assertEqual(C["dcf"], 27)
+        self.assertEqual(C["news_summary"], 32)
+        self.assertEqual(C["news_sentiment"], 33)
+        self.assertEqual(C["news_source"], 34)
+        self.assertEqual(C["weaknesses"], 36)
+        self.assertEqual(C["valuation_assessment"], 37)
+        self.assertEqual(C["volatility_assessment"], 38)
+        self.assertEqual(C["quality"], 39)
+        self.assertEqual(C["total"], 42)
+        self.assertEqual(C["action"], 45)
+        self.assertEqual(github_data_builder.GITHUB_DATA_HEADER_NAMES["dcf"], "DCF")
         self.assertEqual(github_data_builder.GITHUB_DATA_HEADER_NAMES["valuation_assessment"], "Valuation")
         self.assertEqual(github_data_builder.GITHUB_DATA_HEADER_NAMES["volatility_assessment"], "Volatility")
 

@@ -296,7 +296,10 @@ def main():
         log.error("[Morning] GITHUB DATA sheet is empty or missing data rows.")
         sys.exit(1)
 
-    # Extract symbols and baseline rows from GITHUB DATA
+    # Extract symbols and baseline rows from GITHUB DATA (mapped by header name so schema changes stay aligned)
+    C = GITHUB_DATA_COLS
+    sheet_hdrs = all_vals[1] if len(all_vals) > 1 else []
+    hdr_to_key = {v: k for k, v in GITHUB_DATA_HEADER_NAMES.items()}
     data_rows = all_vals[2:]
     symbols = []
     prev_row_map = {}
@@ -305,7 +308,15 @@ def main():
             continue
         sym = r[0].strip().upper()
         symbols.append(sym)
-        prev_row_map[sym] = r
+        if sheet_hdrs:
+            aligned = [""] * len(C)
+            for src_idx, h_name in enumerate(sheet_hdrs):
+                key = hdr_to_key.get(str(h_name).strip())
+                if key in C and src_idx < len(r):
+                    aligned[C[key]] = r[src_idx]
+            prev_row_map[sym] = aligned
+        else:
+            prev_row_map[sym] = r
 
     total_symbols = len(symbols)
     log.info(f"[Morning] Found {total_symbols} stock(s) in GITHUB DATA")
@@ -383,7 +394,6 @@ def main():
     updated_rows = []
     changes = []
     processed_count = 0
-    C = GITHUB_DATA_COLS
     benchmark_ctx = get_benchmark_context()
 
     for sym in symbols:

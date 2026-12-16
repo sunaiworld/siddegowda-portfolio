@@ -716,7 +716,7 @@ def get_future_buy_eps_colors(eps_val, mcap_category):
 
 def build_github_data_format_requests(ws_id, rows, start_row=0, freeze_rows=2, freeze_cols=1, tab_name=None):
     """
-    CANONICAL FORMATTING ENGINE FOR 41-COLUMN GITHUB-DATA-STYLE TABLES.
+    CANONICAL FORMATTING ENGINE FOR GITHUB-DATA-STYLE TABLES.
     Used identically by GITHUB DATA, Future Buy, and any watchlist tab.
 
     start_row: Row index where the table starts.
@@ -761,7 +761,7 @@ def build_github_data_format_requests(ws_id, rows, start_row=0, freeze_rows=2, f
     for col_idx in pct_cols:
         reqs += get_percentage_format_reqs(ws_id, data_start_idx, data_start_idx + num_rows, col_idx, col_idx + 1)
 
-    curr_cols = [C["low52"], C["cmp"], C["high52"], C["eps"], C["bv"]]
+    curr_cols = [C["low52"], C["cmp"], C["high52"], C["eps"], C["bv"], C["dcf"]]
     for col_idx in curr_cols:
         reqs += get_currency_format_reqs(ws_id, data_start_idx, data_start_idx + num_rows, col_idx, col_idx + 1)
 
@@ -784,6 +784,8 @@ def build_github_data_format_requests(ws_id, rows, start_row=0, freeze_rows=2, f
         trend_val = str(row[C["trend"]]).strip() if len(row) > C["trend"] else ""
         risk_val  = str(row[C["econ_sens"]]).strip() if len(row) > C["econ_sens"] else ""
 
+        cmp_v    = sf(row, "cmp")
+        dcf_v    = sf(row, "dcf")
         rsi_v    = sf(row, "rsi")
         pe_v     = sf(row, "pe")
         eps_v    = sf(row, "eps")
@@ -942,6 +944,17 @@ def build_github_data_format_requests(ws_id, rows, start_row=0, freeze_rows=2, f
             reqs.append(color_cell_req(ws_id, rn, C["technical_setup"], bg, fg))
         reqs.append(color_cell_req(ws_id, rn, C["cmp"], "f1f8e9", "33691e", bold=False))
         reqs.append(color_cell_req(ws_id, rn, C["fair_val"], "e8f5e9", "1b5e20", bold=False))
+        if dcf_v is not None and cmp_v is not None and cmp_v > 0:
+            if dcf_v >= cmp_v * 1.15:
+                reqs.append(color_cell_req(ws_id, rn, C["dcf"], "d9ead3", "0b8043", bold=False))
+            elif dcf_v >= cmp_v * 0.90:
+                reqs.append(color_cell_req(ws_id, rn, C["dcf"], "e8f5e9", "1b5e20", bold=False))
+            else:
+                reqs.append(color_cell_req(ws_id, rn, C["dcf"], "fde9d9", "c62828", bold=False))
+        elif dcf_v is not None:
+            reqs.append(color_cell_req(ws_id, rn, C["dcf"], "e8f5e9", "1b5e20", bold=False))
+        else:
+            reqs.append(color_cell_req(ws_id, rn, C["dcf"], "f1f1f1", "666666", bold=False))
         if action in GITHUB_DATA_ACTION_COLORS:
             bg_a, fg_a = GITHUB_DATA_ACTION_COLORS[action]
             reqs.append(color_cell_req(ws_id, rn, C["action"], bg_a, fg_a))
@@ -1009,7 +1022,7 @@ def build_github_data_format_requests(ws_id, rows, start_row=0, freeze_rows=2, f
                 break
 
     if num_rows > 0:
-        for clip_key in ("valuation_assessment", "volatility_assessment"):
+        for clip_key in ("news_summary", "news_sentiment", "valuation_assessment", "volatility_assessment"):
             if clip_key in C:
                 col_i = C[clip_key]
                 reqs.append({

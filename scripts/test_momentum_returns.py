@@ -28,11 +28,11 @@ class TestMomentumReturns(unittest.TestCase):
         self.assertEqual(indices, list(range(len(indices))), "GITHUB_DATA_COLS indices must be contiguous 0..N-1")
         
         # Verify return_1w, return_1m, return_3m, return_6m placement inside Group 3
-        self.assertEqual(GITHUB_DATA_COLS["day_chg_pct"], 13)
-        self.assertEqual(GITHUB_DATA_COLS["return_1w"], 14)
-        self.assertEqual(GITHUB_DATA_COLS["return_1m"], 15)
-        self.assertEqual(GITHUB_DATA_COLS["return_3m"], 16)
-        self.assertEqual(GITHUB_DATA_COLS["return_6m"], 17)
+        self.assertEqual(GITHUB_DATA_COLS["day_chg_pct"], 11)
+        self.assertEqual(GITHUB_DATA_COLS["return_1w"], 12)
+        self.assertEqual(GITHUB_DATA_COLS["return_1m"], 13)
+        self.assertEqual(GITHUB_DATA_COLS["return_3m"], 14)
+        self.assertEqual(GITHUB_DATA_COLS["return_6m"], 15)
         self.assertEqual(GITHUB_DATA_HEADER_NAMES["return_1w"], "1W Return %")
         self.assertEqual(GITHUB_DATA_HEADER_NAMES["return_1m"], "1M Return %")
         self.assertEqual(GITHUB_DATA_HEADER_NAMES["return_3m"], "3M Return %")

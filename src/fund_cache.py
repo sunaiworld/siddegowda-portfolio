@@ -78,7 +78,7 @@ def get_or_fetch_fundamentals(sym, cache, max_age_days=7):
     entry = cache.get(sym)
     if entry:
         fdate, data = entry
-        if (today - fdate).days < max_age_days and data and data.get("_schema_v", 1) >= 2:
+        if (today - fdate).days < max_age_days and data and data.get("_schema_v", 1) >= 3:
             return data
 
     data = fetch_fundamentals(sym)
