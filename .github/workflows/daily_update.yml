@@ -95,7 +95,7 @@ jobs:
               SNAPSHOT_MONTH=$(date +'%Y-%m')
             fi
             git commit -m "data: add monthly portfolio snapshot ${SNAPSHOT_MONTH} [skip ci]"
-            git push origin main
+            git push origin "HEAD:${{ github.ref_name }}"
             echo "Snapshot commit pushed successfully."
           else
             echo "No new monthly snapshot files to commit."
