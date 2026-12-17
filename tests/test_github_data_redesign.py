@@ -41,6 +41,14 @@ class TestGitHubDataRedesign(unittest.TestCase):
         self.assertEqual(len(C), 45)
         self.assertEqual(sorted(C.values()), list(range(45)))
         self.assertEqual(len(github_data_builder.GROUP_DEFS), 7)
+        self.assertEqual(C["industry"], C["archetype"] + 1)
+
+        # Keep tight column widths comparable to Future Buy
+        W = github_data_builder.GITHUB_DATA_COL_WIDTHS
+        self.assertEqual(W["symbol"], 100)
+        self.assertEqual(W["pe"], 45)
+        self.assertEqual(W["rsi"], 45)
+        self.assertTrue(all(w <= 150 for w in W.values()))
 
         for removed_hdr in (
             "Economic Sensitivity", "Beta", "News Summary & Digest", "News Source",

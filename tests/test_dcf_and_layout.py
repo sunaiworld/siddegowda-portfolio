@@ -245,7 +245,10 @@ class TestColumnOrderAndWidths(unittest.TestCase):
         }
         self.assertEqual(
             clip_cols,
-            {C["action_reason"], C["swing_levels"], C["cash_flow_check"], C["news_flag"], C["main_risk"]},
+            {
+                C["sector"], C["archetype"], C["industry"],
+                C["action_reason"], C["swing_levels"], C["cash_flow_check"], C["news_flag"], C["main_risk"],
+            },
         )
 
 

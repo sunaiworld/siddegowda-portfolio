@@ -1302,7 +1302,10 @@ def build_github_data_format_requests(ws_id, rows, start_row=0, freeze_rows=2, f
                 reqs.append(color_cell_req(ws_id, rn, col_idx, "f1f1f1", "757575", bold=False))
 
     if num_rows > 0:
-        for clip_key in ("action_reason", "swing_levels", "cash_flow_check", "news_flag", "main_risk"):
+        for clip_key in (
+            "sector", "archetype", "industry",
+            "action_reason", "swing_levels", "cash_flow_check", "news_flag", "main_risk",
+        ):
             if clip_key in C:
                 col_i = C[clip_key]
                 reqs.append({
