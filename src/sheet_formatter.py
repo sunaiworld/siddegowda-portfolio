@@ -115,6 +115,37 @@ VOLATILITY_ASSESSMENT_COLORS = {
     "Cannot Determine":    ("f1f1f1", "666666"),
 }
 
+LONG_TERM_STATUS_COLORS = {
+    "Strong + Attractive": ("c6efce", "276221"),
+    "Strong + Fair":       ("d9ead3", "0b8043"),
+    "Strong + Expensive":  ("fff2cc", "7f4f00"),
+    "Weak":                ("fde9d9", "c62828"),
+    "Deteriorating":       ("f4cccc", "990000"),
+    "N/A":                 ("f1f1f1", "666666"),
+}
+
+SWING_STATUS_COLORS = {
+    "Strong Momentum":      ("c6efce", "276221"),
+    "Potential Breakout":   ("d9ead3", "0b8043"),
+    "Improving Momentum":   ("e8f0fe", "1967d2"),
+    "Consolidation":        ("fff2cc", "7f4f00"),
+    "Weakening Momentum":   ("fce5cd", "b45309"),
+    "Downtrend":            ("fde9d9", "c62828"),
+    "No Clear Opportunity": ("f1f1f1", "666666"),
+}
+
+GITHUB_DATA_V2_ACTION_COLORS = {
+    "Research Now": ("c6efce", "276221"),
+    "Watch":        ("fef3c7", "92400e"),
+    "Ignore":       ("f1f1f1", "555555"),
+    "Avoid":        ("fde9d9", "c62828"),
+}
+
+CHANGED_TODAY_COLORS = {
+    "Yes": ("fce8b2", "7f4f00"),
+    "No":  ("f5f5f5", "757575"),
+}
+
 
 # ══════════════════════════════════════════════
 # FORMAT HELPERS
@@ -354,6 +385,16 @@ def get_true_percentage_format_reqs(ws_id, start_row, end_row, start_col, end_co
             "range": {"sheetId": ws_id, "startRowIndex": start_row, "endRowIndex": end_row,
                       "startColumnIndex": start_col, "endColumnIndex": end_col},
             "cell": {"userEnteredFormat": {"numberFormat": {"type": "PERCENTAGE", "pattern": "0.00%"}}},
+            "fields": "userEnteredFormat.numberFormat"
+        }
+    }]
+
+def get_number_format_reqs(ws_id, start_row, end_row, start_col, end_col, pattern="#,##0"):
+    return [{
+        "repeatCell": {
+            "range": {"sheetId": ws_id, "startRowIndex": start_row, "endRowIndex": end_row,
+                      "startColumnIndex": start_col, "endColumnIndex": end_col},
+            "cell": {"userEnteredFormat": {"numberFormat": {"type": "NUMBER", "pattern": pattern}}},
             "fields": "userEnteredFormat.numberFormat"
         }
     }]
@@ -714,21 +755,16 @@ def get_future_buy_eps_colors(eps_val, mcap_category):
     return ("d9ead3", "0b8043") if is_green else ("fde9d9", "c62828")
 
 
-def build_github_data_format_requests(ws_id, rows, start_row=0, freeze_rows=2, freeze_cols=1, tab_name=None):
+def build_legacy_github_data_format_requests(ws_id, rows, start_row=0, freeze_rows=2, freeze_cols=1, tab_name=None):
     """
-    CANONICAL FORMATTING ENGINE FOR GITHUB-DATA-STYLE TABLES.
-    Used identically by GITHUB DATA, Future Buy, and any watchlist tab.
-
-    start_row: Row index where the table starts.
-               - If 0 (direct table): group header is at row 0, column headers at row 1, data starts at row 2.
-               - If >0 (e.g. 13 below a Top 10 block): group header is at row start_row, column headers at start_row + 1, data starts at start_row + 2.
-    tab_name: Name of the worksheet being formatted (e.g. 'Future Buy'). Enables tab-specific
-              refinements like Market Cap-aware EPS conditional formatting while preserving
-              standard formatting on other tabs.
+    CANONICAL FORMATTING ENGINE FOR LEGACY 46-COLUMN TABLES (e.g. Future Buy, Watchlists).
+    Preserves Future Buy formatting untouched while GITHUB DATA uses the redesigned engine.
     """
-    from github_data_builder import (
-        GITHUB_DATA_COLS, GITHUB_DATA_HEADER_NAMES, GITHUB_DATA_COL_WIDTHS,
-        GROUP_DEFS
+    from legacy_sheet_schema import (
+        LEGACY_GITHUB_DATA_COLS as GITHUB_DATA_COLS,
+        LEGACY_GITHUB_DATA_HEADER_NAMES as GITHUB_DATA_HEADER_NAMES,
+        LEGACY_GITHUB_DATA_COL_WIDTHS as GITHUB_DATA_COL_WIDTHS,
+        LEGACY_GROUP_DEFS as GROUP_DEFS,
     )
     is_future_buy = bool(tab_name and "future buy" in str(tab_name).lower())
     C = GITHUB_DATA_COLS
@@ -1067,4 +1103,245 @@ def build_github_data_format_requests(ws_id, rows, start_row=0, freeze_rows=2, f
         }
     })
 
+    return reqs
+
+
+def build_github_data_format_requests(ws_id, rows, start_row=0, freeze_rows=2, freeze_cols=1, tab_name=None):
+    """
+    Formatting engine for the redesigned GITHUB DATA worksheet.
+    Delegates automatically to `build_legacy_github_data_format_requests` when
+    formatting Future Buy or any legacy 46-column table so unrelated tabs never change.
+    """
+    from legacy_sheet_schema import LEGACY_GITHUB_DATA_COLS
+    is_future_buy = bool(tab_name and "future buy" in str(tab_name).lower())
+    is_legacy_width = bool(rows and len(rows[0]) == len(LEGACY_GITHUB_DATA_COLS))
+    if is_future_buy or is_legacy_width:
+        return build_legacy_github_data_format_requests(
+            ws_id, rows, start_row=start_row, freeze_rows=freeze_rows,
+            freeze_cols=freeze_cols, tab_name=tab_name,
+        )
+
+    from github_data_builder import (
+        GITHUB_DATA_COLS as C,
+        GITHUB_DATA_COL_WIDTHS,
+        GROUP_DEFS,
+    )
+    num_cols = len(C)
+    widths = [GITHUB_DATA_COL_WIDTHS.get(key, 80) for key in C]
+    FROZEN_COLS = freeze_cols
+    group_ranges = [(C[sk], C[ek], label) for sk, ek, label in GROUP_DEFS]
+
+    group_hdr_idx = start_row
+    col_hdr_idx = start_row + 1
+    data_start_idx = start_row + 2
+    num_rows = len(rows)
+    reqs = []
+
+    reqs += get_structural_format_reqs(
+        ws_id, num_rows, num_cols, widths,
+        freeze_rows=freeze_rows, freeze_cols=FROZEN_COLS,
+        header_row_idx=col_hdr_idx,
+    )
+    reqs += get_group_header_merge_reqs(ws_id, group_ranges, frozen_cols=FROZEN_COLS, row_idx=group_hdr_idx)
+    reqs += get_group_header_color_reqs(ws_id, group_ranges, frozen_cols=FROZEN_COLS, row_idx=group_hdr_idx)
+
+    if num_rows > 0:
+        pct_keys = (
+            "pct_from_52w_high", "range_52w_pos_pct",
+            "return_1w", "return_1m", "return_3m", "return_6m",
+            "rs_nifty_1m", "rs_nifty_3m", "rs_sector_1m",
+            "pct_above_50dma", "pct_above_200dma", "base_tightness_pct",
+            "rev_growth_3y_cagr", "roe", "prem_disc_fv_pct",
+            "div_yield", "roa", "pat_growth_cagr", "day_chg_pct",
+        )
+        for key in pct_keys:
+            if key in C:
+                col_i = C[key]
+                reqs += get_percentage_format_reqs(ws_id, data_start_idx, data_start_idx + num_rows, col_i, col_i + 1)
+
+        curr_keys = ("cmp", "fair_value_low", "fair_value_high", "eps", "bv")
+        for key in curr_keys:
+            if key in C:
+                col_i = C[key]
+                reqs += get_currency_format_reqs(ws_id, data_start_idx, data_start_idx + num_rows, col_i, col_i + 1)
+
+        for key, pat in (("mcap", "#,##0"), ("quality_score", "0")):
+            if key in C:
+                col_i = C[key]
+                reqs += get_number_format_reqs(ws_id, data_start_idx, data_start_idx + num_rows, col_i, col_i + 1, pattern=pat)
+
+        for key in ("vol_ratio_5d_50d", "rsi", "risk_reward_ratio", "debt_eq", "pe", "pb"):
+            if key in C:
+                col_i = C[key]
+                reqs += get_number_format_reqs(ws_id, data_start_idx, data_start_idx + num_rows, col_i, col_i + 1, pattern="0.00")
+
+    def sf(row, key):
+        if key not in C:
+            return None
+        idx = C[key]
+        if len(row) <= idx:
+            return None
+        raw = str(row[idx]).strip()
+        if not raw or raw.upper() == "N/A":
+            return None
+        try:
+            v = raw.replace("%", "").replace(",", "").replace("₹", "").replace(" Cr", "").strip()
+            return float(v) if v else None
+        except Exception:
+            return None
+
+    for i, row in enumerate(rows):
+        rn = data_start_idx + i
+        lt_status = str(row[C["long_term_status"]]).strip() if len(row) > C["long_term_status"] else ""
+        swing_status = str(row[C["swing_status"]]).strip() if len(row) > C["swing_status"] else ""
+        action = str(row[C["action"]]).strip() if len(row) > C["action"] else ""
+        changed = str(row[C["changed_today"]]).strip() if len(row) > C["changed_today"] else ""
+        cf_txt = str(row[C["cash_flow_check"]]).strip() if len(row) > C["cash_flow_check"] else ""
+        news_txt = str(row[C["news_flag"]]).strip() if len(row) > C["news_flag"] else ""
+
+        if lt_status in LONG_TERM_STATUS_COLORS:
+            bg, fg = LONG_TERM_STATUS_COLORS[lt_status]
+            reqs.append(color_cell_req(ws_id, rn, C["long_term_status"], bg, fg))
+        if swing_status in SWING_STATUS_COLORS:
+            bg, fg = SWING_STATUS_COLORS[swing_status]
+            reqs.append(color_cell_req(ws_id, rn, C["swing_status"], bg, fg))
+        if action in GITHUB_DATA_V2_ACTION_COLORS:
+            bg, fg = GITHUB_DATA_V2_ACTION_COLORS[action]
+            reqs.append(color_cell_req(ws_id, rn, C["action"], bg, fg))
+        if changed in CHANGED_TODAY_COLORS:
+            bg, fg = CHANGED_TODAY_COLORS[changed]
+            reqs.append(color_cell_req(ws_id, rn, C["changed_today"], bg, fg, bold=(changed == "Yes")))
+
+        mcap_v = sf(row, "mcap")
+        if mcap_v is not None:
+            if mcap_v >= 25000:
+                cb, cf = "d9ead3", "0b8043"
+            elif mcap_v >= 5000:
+                cb, cf = "d9eaf7", "1565c0"
+            else:
+                cb, cf = "fde9d9", "c62828"
+            reqs.append(color_cell_req(ws_id, rn, C["symbol"], cb, cf))
+            reqs.append(color_cell_req(ws_id, rn, C["mcap"], cb, cf, bold=False))
+
+        for k in ("return_1w", "return_1m", "return_3m", "return_6m",
+                  "rs_nifty_1m", "rs_nifty_3m", "rs_sector_1m",
+                  "pct_above_50dma", "pct_above_200dma", "day_chg_pct"):
+            v = sf(row, k)
+            if v is not None:
+                c_req = color_positive_negative(ws_id, rn, C[k], v)
+                if c_req:
+                    reqs.append(c_req)
+
+        pct52 = sf(row, "pct_from_52w_high")
+        if pct52 is not None:
+            if pct52 >= -10:
+                reqs.append(color_cell_req(ws_id, rn, C["pct_from_52w_high"], "d9ead3", "0b8043", bold=False))
+            elif pct52 >= -25:
+                reqs.append(color_cell_req(ws_id, rn, C["pct_from_52w_high"], "fff2cc", "7f4f00", bold=False))
+            else:
+                reqs.append(color_cell_req(ws_id, rn, C["pct_from_52w_high"], "fde9d9", "c62828", bold=False))
+
+        rsi_v = sf(row, "rsi")
+        if rsi_v is not None:
+            if 50 <= rsi_v <= 68:
+                reqs.append(color_cell_req(ws_id, rn, C["rsi"], "d9ead3", "0b8043", bold=False))
+            elif rsi_v > 75:
+                reqs.append(color_cell_req(ws_id, rn, C["rsi"], "fde9d9", "c62828", bold=False))
+            elif rsi_v < 35:
+                reqs.append(color_cell_req(ws_id, rn, C["rsi"], "fce5cd", "b45309", bold=False))
+
+        vol_r = sf(row, "vol_ratio_5d_50d")
+        if vol_r is not None:
+            if vol_r >= 1.5:
+                reqs.append(color_cell_req(ws_id, rn, C["vol_ratio_5d_50d"], "d9ead3", "0b8043", bold=True))
+            elif vol_r >= 1.1:
+                reqs.append(color_cell_req(ws_id, rn, C["vol_ratio_5d_50d"], "e8f0fe", "1967d2", bold=False))
+
+        rr_v = sf(row, "risk_reward_ratio")
+        if rr_v is not None:
+            if rr_v >= 2.0:
+                reqs.append(color_cell_req(ws_id, rn, C["risk_reward_ratio"], "d9ead3", "0b8043", bold=True))
+            elif rr_v >= 1.5:
+                reqs.append(color_cell_req(ws_id, rn, C["risk_reward_ratio"], "fff2cc", "7f4f00", bold=False))
+            else:
+                reqs.append(color_cell_req(ws_id, rn, C["risk_reward_ratio"], "fde9d9", "c62828", bold=False))
+
+        qs_v = sf(row, "quality_score")
+        if qs_v is not None:
+            if qs_v >= 70:
+                reqs.append(color_cell_req(ws_id, rn, C["quality_score"], "d9ead3", "0b8043", bold=True))
+            elif qs_v >= 45:
+                reqs.append(color_cell_req(ws_id, rn, C["quality_score"], "fff2cc", "7f4f00", bold=False))
+            else:
+                reqs.append(color_cell_req(ws_id, rn, C["quality_score"], "fde9d9", "c62828", bold=False))
+
+        prem_v = sf(row, "prem_disc_fv_pct")
+        if prem_v is not None:
+            if prem_v <= -10:
+                reqs.append(color_cell_req(ws_id, rn, C["prem_disc_fv_pct"], "c6efce", "276221", bold=True))
+            elif prem_v <= 10:
+                reqs.append(color_cell_req(ws_id, rn, C["prem_disc_fv_pct"], "d9ead3", "0b8043", bold=False))
+            elif prem_v <= 25:
+                reqs.append(color_cell_req(ws_id, rn, C["prem_disc_fv_pct"], "fff2cc", "7f4f00", bold=False))
+            else:
+                reqs.append(color_cell_req(ws_id, rn, C["prem_disc_fv_pct"], "fde9d9", "c62828", bold=False))
+
+        if cf_txt.startswith("Healthy"):
+            reqs.append(color_cell_req(ws_id, rn, C["cash_flow_check"], "d9ead3", "0b8043", bold=False))
+        elif cf_txt.startswith("Weak") or cf_txt.startswith("Negative"):
+            reqs.append(color_cell_req(ws_id, rn, C["cash_flow_check"], "fde9d9", "c62828", bold=False))
+
+        if "Bearish" in news_txt or "Negative" in news_txt:
+            reqs.append(color_cell_req(ws_id, rn, C["news_flag"], "fde9d9", "c62828", bold=False))
+        elif "Bullish" in news_txt or "Positive" in news_txt:
+            reqs.append(color_cell_req(ws_id, rn, C["news_flag"], "d9ead3", "0b8043", bold=False))
+
+        # Neutral muted styling for explicit N/A cells across key metrics
+        for col_k, col_idx in C.items():
+            if len(row) > col_idx and str(row[col_idx]).strip() == "N/A":
+                reqs.append(color_cell_req(ws_id, rn, col_idx, "f1f1f1", "757575", bold=False))
+
+    if num_rows > 0:
+        for clip_key in ("action_reason", "swing_levels", "cash_flow_check", "news_flag", "main_risk"):
+            if clip_key in C:
+                col_i = C[clip_key]
+                reqs.append({
+                    "repeatCell": {
+                        "range": {
+                            "sheetId": ws_id,
+                            "startRowIndex": data_start_idx,
+                            "endRowIndex": data_start_idx + num_rows,
+                            "startColumnIndex": col_i,
+                            "endColumnIndex": col_i + 1,
+                        },
+                        "cell": {"userEnteredFormat": {"wrapStrategy": "CLIP", "verticalAlignment": "MIDDLE"}},
+                        "fields": "userEnteredFormat.wrapStrategy,userEnteredFormat.verticalAlignment",
+                    }
+                })
+        reqs.append({
+            "updateDimensionProperties": {
+                "range": {
+                    "sheetId": ws_id,
+                    "dimension": "ROWS",
+                    "startIndex": data_start_idx,
+                    "endIndex": data_start_idx + num_rows,
+                },
+                "properties": {"pixelSize": 21},
+                "fields": "pixelSize",
+            }
+        })
+
+    reqs.append({
+        "setBasicFilter": {
+            "filter": {
+                "range": {
+                    "sheetId": ws_id,
+                    "startRowIndex": col_hdr_idx,
+                    "endRowIndex": data_start_idx + num_rows,
+                    "startColumnIndex": 0,
+                    "endColumnIndex": num_cols,
+                }
+            }
+        }
+    })
     return reqs

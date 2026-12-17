@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..",
 
 import monthly_snapshot
 from github_data_builder import GITHUB_DATA_COLS, GITHUB_DATA_HEADER_NAMES
+from legacy_sheet_schema import LEGACY_GITHUB_DATA_COLS
 
 
 class MockWorksheet:
@@ -95,37 +96,54 @@ class TestMonthlySnapshot(unittest.TestCase):
         self.assertFalse(monthly_snapshot.is_last_trading_day_of_month(date(2027, 1, 28)))
         self.assertFalse(monthly_snapshot.is_last_trading_day_of_month(date(2027, 1, 31)))
 
-    def _generate_dummy_row(self, sym="INFY", total=85, action="STRONG BUY", zone="🟢 ACCUMULATE"):
+    def _generate_dummy_row(self, sym="INFY", quality=78, action="Watch", lt_status="Strong + Fair", swing_status="Consolidation"):
         row = [""] * len(GITHUB_DATA_COLS)
         row[GITHUB_DATA_COLS["symbol"]] = sym
         row[GITHUB_DATA_COLS["sector"]] = "Information Technology"
+        row[GITHUB_DATA_COLS["long_term_status"]] = lt_status
+        row[GITHUB_DATA_COLS["swing_status"]] = swing_status
+        row[GITHUB_DATA_COLS["action"]] = action
         row[GITHUB_DATA_COLS["cmp"]] = 1850.50
         row[GITHUB_DATA_COLS["pe"]] = 28.5
         row[GITHUB_DATA_COLS["rsi"]] = 45.2
-        row[GITHUB_DATA_COLS["total"]] = total
-        row[GITHUB_DATA_COLS["buying_zone"]] = zone
-        row[GITHUB_DATA_COLS["action"]] = action
+        row[GITHUB_DATA_COLS["quality_score"]] = quality
         row[GITHUB_DATA_COLS["return_1w"]] = 1.5
         row[GITHUB_DATA_COLS["return_1m"]] = 4.2
-        row[GITHUB_DATA_COLS["fair_val"]] = 2100.0
+        row[GITHUB_DATA_COLS["fair_value_low"]] = 1750.0
+        row[GITHUB_DATA_COLS["fair_value_high"]] = 2100.0
+        return row
+
+    def _generate_dummy_future_buy_row(self, sym="ZYDUSLIFE", total=85, action="STRONG BUY", zone="🟢 ACCUMULATE"):
+        row = [""] * len(LEGACY_GITHUB_DATA_COLS)
+        row[LEGACY_GITHUB_DATA_COLS["symbol"]] = sym
+        row[LEGACY_GITHUB_DATA_COLS["sector"]] = "Information Technology"
+        row[LEGACY_GITHUB_DATA_COLS["cmp"]] = 1850.50
+        row[LEGACY_GITHUB_DATA_COLS["pe"]] = 28.5
+        row[LEGACY_GITHUB_DATA_COLS["rsi"]] = 45.2
+        row[LEGACY_GITHUB_DATA_COLS["total"]] = total
+        row[LEGACY_GITHUB_DATA_COLS["buying_zone"]] = zone
+        row[LEGACY_GITHUB_DATA_COLS["action"]] = action
+        row[LEGACY_GITHUB_DATA_COLS["return_1w"]] = 1.5
+        row[LEGACY_GITHUB_DATA_COLS["return_1m"]] = 4.2
+        row[LEGACY_GITHUB_DATA_COLS["fair_val"]] = 2100.0
         return row
 
     def test_build_github_data_snapshot_rows(self):
-        dummy_row = self._generate_dummy_row("TCS", total=78, action="BUY")
+        dummy_row = self._generate_dummy_row("TCS", quality=78, action="Research Now")
         rows = monthly_snapshot.build_github_data_snapshot_rows([dummy_row], "2027-01-29", "2027-01")
 
         self.assertEqual(len(rows), 1)
         snap_r = rows[0]
-        # Col 0: Snapshot Date, Col 1: Snapshot Month, followed by all 41 columns
+        # Col 0: Snapshot Date, Col 1: Snapshot Month, followed by all 45 redesigned GITHUB DATA columns
         self.assertEqual(snap_r[0], "2027-01-29")
         self.assertEqual(snap_r[1], "2027-01")
         self.assertEqual(snap_r[2 + GITHUB_DATA_COLS["symbol"]], "TCS")
-        self.assertEqual(snap_r[2 + GITHUB_DATA_COLS["total"]], 78)
-        self.assertEqual(snap_r[2 + GITHUB_DATA_COLS["action"]], "BUY")
+        self.assertEqual(snap_r[2 + GITHUB_DATA_COLS["quality_score"]], 78)
+        self.assertEqual(snap_r[2 + GITHUB_DATA_COLS["action"]], "Research Now")
         self.assertEqual(len(snap_r), 2 + len(GITHUB_DATA_COLS))
 
     def test_build_future_buy_snapshot_rows(self):
-        dummy_row = self._generate_dummy_row("ZYDUSLIFE", total=90, action="STRONG BUY")
+        dummy_row = self._generate_dummy_future_buy_row("ZYDUSLIFE", total=90, action="STRONG BUY")
         rows = monthly_snapshot.build_future_buy_snapshot_rows(
             [dummy_row], "2027-01-29", "2027-01",
             sector_weights={"Information Technology": 12.0},
@@ -134,21 +152,21 @@ class TestMonthlySnapshot(unittest.TestCase):
 
         self.assertEqual(len(rows), 1)
         snap_r = rows[0]
-        # Col 0: Snapshot Date, Col 1: Snapshot Month, Col 2: Rank, Col 3: Fit, Col 4: Tranche, + 41 cols
+        # Col 0: Snapshot Date, Col 1: Snapshot Month, Col 2: Rank, Col 3: Fit, Col 4: Tranche, + 46 legacy Future Buy cols
         self.assertEqual(snap_r[0], "2027-01-29")
         self.assertEqual(snap_r[1], "2027-01")
         self.assertEqual(snap_r[2], 1)
         self.assertIn("High Fit", snap_r[3])
         self.assertEqual(snap_r[4], "₹20,000 (2.0%)")
-        self.assertEqual(snap_r[5 + GITHUB_DATA_COLS["symbol"]], "ZYDUSLIFE")
-        self.assertEqual(snap_r[5 + GITHUB_DATA_COLS["total"]], 90)
-        self.assertEqual(len(snap_r), 5 + len(GITHUB_DATA_COLS))
+        self.assertEqual(snap_r[5 + LEGACY_GITHUB_DATA_COLS["symbol"]], "ZYDUSLIFE")
+        self.assertEqual(snap_r[5 + LEGACY_GITHUB_DATA_COLS["total"]], 90)
+        self.assertEqual(len(snap_r), 5 + len(LEGACY_GITHUB_DATA_COLS))
 
     @patch("sheet_writer.batch_update_safe")
     def test_duplicate_protection(self, mock_batch_update):
         sh = MockSpreadsheet()
-        gh_data = [self._generate_dummy_row("INFY", total=80), self._generate_dummy_row("TCS", total=75)]
-        fb_data = [self._generate_dummy_row("ZYDUSLIFE", total=88)]
+        gh_data = [self._generate_dummy_row("INFY", quality=80), self._generate_dummy_row("TCS", quality=75)]
+        fb_data = [self._generate_dummy_future_buy_row("ZYDUSLIFE", total=88)]
 
         snapshot_day = "2027-01-29" # Last trading day of Jan 2027
 
@@ -192,8 +210,8 @@ class TestMonthlySnapshot(unittest.TestCase):
     @patch("sheet_writer.batch_update_safe")
     def test_skips_on_non_snapshot_day(self, mock_batch_update):
         sh = MockSpreadsheet()
-        gh_data = [self._generate_dummy_row("INFY", total=80)]
-        fb_data = [self._generate_dummy_row("ZYDUSLIFE", total=88)]
+        gh_data = [self._generate_dummy_row("INFY", quality=80)]
+        fb_data = [self._generate_dummy_future_buy_row("ZYDUSLIFE", total=88)]
 
         non_snapshot_day = "2027-01-15" # Mid-month Friday
 
@@ -209,8 +227,8 @@ class TestMonthlySnapshot(unittest.TestCase):
     @patch("sheet_writer.batch_update_safe")
     def test_force_flag_overrides_date(self, mock_batch_update):
         sh = MockSpreadsheet()
-        gh_data = [self._generate_dummy_row("INFY", total=80)]
-        fb_data = [self._generate_dummy_row("ZYDUSLIFE", total=88)]
+        gh_data = [self._generate_dummy_row("INFY", quality=80)]
+        fb_data = [self._generate_dummy_future_buy_row("ZYDUSLIFE", total=88)]
 
         mid_month_day = "2027-02-15"
 

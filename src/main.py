@@ -5,6 +5,8 @@ from sheet_writer import *
 from sheet_formatter import *
 from github_data_builder import *
 from future_buy_builder import *
+from legacy_sheet_schema import LEGACY_GITHUB_DATA_COLS, build_legacy_result_row
+import github_data_signals
 from data_fetcher import *
 from telegram_alerts import *
 from portfolio_builder import *
@@ -297,9 +299,12 @@ def run_portfolio_update(sh):
                         log.warning(f"  News stage failed for {sym}: {e}")
 
     profiler.start_stage("[07] Portfolio calculations")
-    results, failed = [], []
+    results, legacy_results, failed = [], [], []
     alerts = {"sl_breach": [], "target_hit": [], "strong_buy": [], "sell_watch": []}
     top_picks = []
+    prev_signals = github_data_signals.load_previous_signals()
+    if not prev_signals:
+        prev_signals = github_data_signals.seed_prev_signals_from_sheet(sh, tab_name="GITHUB DATA")
 
     # Pre-compute holding & sector weights + cached Indian benchmark context
     holding_weights = {}
@@ -335,7 +340,11 @@ def run_portfolio_update(sh):
         }
 
         try:
-            row, archetype, tot_sc, final_action = build_result_row(
+            row, archetype, q_score, gd_action = build_result_row(
+                sym, cmp, f, tech, rev_gr, xirr_val=xirr_val, news_data=nd,
+                benchmark_ctx=benchmark_ctx, portfolio_ctx=p_ctx, prev_signals=prev_signals
+            )
+            legacy_row, _, tot_sc, final_action = build_legacy_result_row(
                 sym, cmp, f, tech, rev_gr, xirr_val=xirr_val, news_data=nd,
                 benchmark_ctx=benchmark_ctx, portfolio_ctx=p_ctx
             )
@@ -376,7 +385,8 @@ def run_portfolio_update(sh):
             alerts["sell_watch"].append({"sym": sym, "score": tot_sc, "action": final_action})
 
         results.append(row)
-        log.info(f"  {sym:12} | {archetype:25} | Total:{tot_sc:3} | {final_action}")
+        legacy_results.append(legacy_row)
+        log.info(f"  {sym:12} | {archetype:25} | Q:{q_score:3} | {gd_action} (Total:{tot_sc:3})")
 
     top_picks.sort(key=lambda x: x["total"], reverse=True)
     profiler.stop_stage("[07] Portfolio calculations", category="Python processing")
@@ -384,7 +394,12 @@ def run_portfolio_update(sh):
     # flush removed
     _sym_index = {s: i for i, s in enumerate(symbols)}
     results.sort(key=lambda r: _sym_index.get(r[GITHUB_DATA_COLS["symbol"]], len(symbols)))
+    legacy_results.sort(key=lambda r: _sym_index.get(r[LEGACY_GITHUB_DATA_COLS["symbol"]], len(symbols)))
     write_github_data(sh, results, tab_name="GITHUB DATA")
+    try:
+        github_data_signals.save_daily_signals(results)
+    except Exception as _sig_err:
+        log.warning(f"Could not persist daily GITHUB DATA signal snapshot: {_sig_err}")
     profiler.increment("Rows written", len(results))
     log.info(f"[CHECKPOINT] About to write GITHUB DATA — {len(results)} rows built")
 
@@ -403,15 +418,15 @@ def run_portfolio_update(sh):
         log.warning(f"Could not load MF/smallcase data for Portfolio sector dashboard: {_mf_sec_err}")
 
     score_map_for_sector = {}
-    for _r in results:
+    for _r in legacy_results:
         try:
-            _s = _r[GITHUB_DATA_COLS["symbol"]]
+            _s = _r[LEGACY_GITHUB_DATA_COLS["symbol"]]
             score_map_for_sector[_s] = {
-                "quality": _r[GITHUB_DATA_COLS["quality"]],
-                "valuation": _r[GITHUB_DATA_COLS["valuation"]],
-                "timing": _r[GITHUB_DATA_COLS["timing"]],
-                "total": _r[GITHUB_DATA_COLS["total"]],
-                "buying_zone": _r[GITHUB_DATA_COLS["buying_zone"]],
+                "quality": _r[LEGACY_GITHUB_DATA_COLS["quality"]],
+                "valuation": _r[LEGACY_GITHUB_DATA_COLS["valuation"]],
+                "timing": _r[LEGACY_GITHUB_DATA_COLS["timing"]],
+                "total": _r[LEGACY_GITHUB_DATA_COLS["total"]],
+                "buying_zone": _r[LEGACY_GITHUB_DATA_COLS["buying_zone"]],
             }
         except (IndexError, KeyError):
             pass
@@ -466,7 +481,7 @@ def run_portfolio_update(sh):
     # ── Watchlist Opportunity Digest ───────────────────────────────────────────────
     portfolio_syms = set(holdings.keys())
     watchlist_opportunities = []
-    C = GITHUB_DATA_COLS
+    C = LEGACY_GITHUB_DATA_COLS
     for tab_rows in watchlist_results.values():
         for row in tab_rows:
             try:
@@ -510,7 +525,7 @@ def run_portfolio_update(sh):
             prev_health_date, prev_health_score = None, None
 
         try:
-            changes = history_tracker.compute_todays_changes(sh, results)
+            changes = history_tracker.compute_todays_changes(sh, legacy_results)
         except Exception as e:
             log.warning(f"Could not compute today's changes: {e}")
             changes = None
@@ -521,7 +536,7 @@ def run_portfolio_update(sh):
             log.warning(f"Could not compute drawdown metrics: {e}")
             drawdown_metrics = None
 
-        health = portfolio_analytics.compute_portfolio_health(results, holdings, fund_map, dash)
+        health = portfolio_analytics.compute_portfolio_health(legacy_results, holdings, fund_map, dash)
         health_trend = portfolio_analytics.compute_health_trend(health["overall"], prev_health_score)
 
         perf_dashboard = None
@@ -540,7 +555,7 @@ def run_portfolio_update(sh):
 
         try:
             log.info("Recording daily history snapshot...")
-            history_tracker.append_history_snapshot(sh, results, portfolio_live_value, prices, health_score=health["overall"])
+            history_tracker.append_history_snapshot(sh, legacy_results, portfolio_live_value, prices, health_score=health["overall"])
         except Exception as e:
             log.error(f"Failed to record history snapshot: {e}", exc_info=True)
 

@@ -28,6 +28,7 @@ from sheet_writer import get_gspread_client
 from telegram_alerts import send_telegram
 from github_data_builder import GITHUB_DATA_COLS, GITHUB_DATA_HEADER_NAMES, build_result_row, write_github_data
 from data_fetcher import fetch_prices_batch, fetch_technicals, fetch_rev_growth, get_benchmark_context
+import github_data_signals
 import fund_cache
 import news_engine.news_cache as news_cache
 
@@ -113,6 +114,80 @@ def normalize_zone(z):
     return None
 
 def send_telegram_morning_update(records, nifty_val, nifty_pct):
+    ist = timezone(timedelta(hours=5, minutes=30))
+    now_str = datetime.now(ist).strftime("%d-%b-%Y | %I:%M %p IST")
+
+    nifty_v_str = f"{nifty_val:,.2f}" if isinstance(nifty_val, (int, float)) and nifty_val > 0 else "N/A"
+    sign = "+" if (isinstance(nifty_pct, (int, float)) and nifty_pct >= 0) else ""
+    nifty_p_str = f"({sign}{nifty_pct:.2f}%)" if isinstance(nifty_pct, (int, float)) else ""
+
+    # Redesigned GITHUB DATA alert mode
+    is_redesigned = any(
+        ("Long-term Status" in r or "Swing Status" in r or r.get("Action") in ("Research Now", "Watch", "Ignore", "Avoid"))
+        for r in (records or [])
+    )
+    if is_redesigned:
+        research_now = [r for r in records if r.get("Action") == "Research Now"]
+        watch_list = [r for r in records if r.get("Action") == "Watch"]
+        changed_list = [r for r in records if str(r.get("Changed Today", "")).strip() == "Yes"]
+        avoid_count = sum(1 for r in records if r.get("Action") == "Avoid")
+        ignore_count = sum(1 for r in records if r.get("Action") == "Ignore")
+
+        msg = "📊 <b>MORNING GITHUB DATA SIGNAL UPDATE</b>\n"
+        msg += f"<i>{now_str}</i>\n"
+        msg += f"<b>NIFTY 50:</b> {nifty_v_str} {nifty_p_str}\n"
+        msg += "━━━━━━━━━━━━━━━━━━━━\n\n"
+        msg += f"<b>🔍 RESEARCH NOW ({len(research_now)})</b> | <b>👀 WATCH ({len(watch_list)})</b> | <b>⚡ CHANGED ({len(changed_list)})</b>\n\n"
+
+        if research_now:
+            msg += "<b>🔍 RESEARCH NOW</b>\n"
+            for s in research_now[:10]:
+                sym = html_escape(s.get("Symbol", "?"))
+                cmp = html_escape(s.get("CMP", "N/A"))
+                lt = html_escape(s.get("Long-term Status", "N/A"))
+                sw = html_escape(s.get("Swing Status", "N/A"))
+                rr = html_escape(s.get("Risk-Reward Ratio", "N/A"))
+                rsn = html_escape(s.get("Action Reason", ""))
+                chg = " ⚡" if s.get("Changed Today") == "Yes" else ""
+                msg += f"  • <b>{sym}</b>{chg}: CMP ₹{cmp} | LT: {lt} | Swing: {sw} | RR: {rr} ({rsn})\n"
+            if len(research_now) > 10:
+                msg += f"  <i>...and {len(research_now) - 10} more</i>\n"
+            msg += "\n"
+
+        if watch_list:
+            msg += "<b>👀 WATCH</b>\n"
+            for s in watch_list[:8]:
+                sym = html_escape(s.get("Symbol", "?"))
+                cmp = html_escape(s.get("CMP", "N/A"))
+                sw = html_escape(s.get("Swing Status", "N/A"))
+                rsn = html_escape(s.get("Action Reason", ""))
+                msg += f"  • <b>{sym}</b>: CMP ₹{cmp} | {sw} ({rsn})\n"
+            if len(watch_list) > 8:
+                msg += f"  <i>...and {len(watch_list) - 8} more</i>\n"
+            msg += "\n"
+
+        if changed_list:
+            msg += "<b>⚡ CHANGED TODAY</b>\n"
+            for s in changed_list[:8]:
+                sym = html_escape(s.get("Symbol", "?"))
+                act = html_escape(s.get("Action", ""))
+                lt = html_escape(s.get("Long-term Status", ""))
+                sw = html_escape(s.get("Swing Status", ""))
+                msg += f"  • <b>{sym}</b> → {act} (LT: {lt} | Swing: {sw})\n"
+            msg += "\n"
+
+        msg += f"<b>🚫 AVOID:</b> {avoid_count} | <b>➖ IGNORE:</b> {ignore_count}\n"
+        msg += "\n━━━━━━━━━━━━━━━━━━━━\n"
+        msg += "⚠️ <i>Decision-support screen. Review fundamentals and Entry/SL/Target before acting.</i>"
+
+        log.info(f"[Morning] Sending Telegram update ({len(msg)} characters)")
+        success = send_telegram(msg)
+        if success:
+            log.info("[Morning] Telegram update sent successfully!")
+        else:
+            log.error("[Morning] Failed to send telegram update.")
+        return success
+
     categories = {
         "🟢🟢 ADD AGGRESSIVELY": [],
         "🔎 INVESTIGATE WHY": [],
@@ -132,13 +207,6 @@ def send_telegram_morning_update(records, nifty_val, nifty_pct):
             key=lambda x: float(x.get("Total Score", 0)) if str(x.get("Total Score", "")).replace(".", "").replace("-", "").isdigit() else 0,
             reverse=True
         )
-
-    ist = timezone(timedelta(hours=5, minutes=30))
-    now_str = datetime.now(ist).strftime("%d-%b-%Y | %I:%M %p IST")
-
-    nifty_v_str = f"{nifty_val:,.2f}" if isinstance(nifty_val, (int, float)) and nifty_val > 0 else "N/A"
-    sign = "+" if (isinstance(nifty_pct, (int, float)) and nifty_pct >= 0) else ""
-    nifty_p_str = f"({sign}{nifty_pct:.2f}%)" if isinstance(nifty_pct, (int, float)) else ""
 
     msg = f"📊 <b>MORNING BUYING ZONE UPDATE</b>\n"
     msg += f"<i>{now_str}</i>\n"
@@ -389,12 +457,24 @@ def main():
 
     log_timing("data-fetch end")
     log_timing("calculation start")
-    log.info("[Morning] Recalculating Buying Zones")
+    log.info("[Morning] Recalculating GITHUB DATA signals")
 
     updated_rows = []
     changes = []
     processed_count = 0
     benchmark_ctx = get_benchmark_context()
+    prev_signals = github_data_signals.load_previous_signals()
+    if not prev_signals:
+        prev_signals = {
+            s: {
+                "date": "sheet_prev",
+                "lt_status": str(r[C["long_term_status"]]).strip() if C["long_term_status"] < len(r) else "",
+                "swing_status": str(r[C["swing_status"]]).strip() if C["swing_status"] < len(r) else "",
+                "action": str(r[C["action"]]).strip() if C["action"] < len(r) else "",
+            }
+            for s, r in prev_row_map.items()
+            if (C["long_term_status"] < len(r) and str(r[C["long_term_status"]]).strip())
+        }
 
     for sym in symbols:
         processed_count += 1
@@ -412,34 +492,43 @@ def main():
         nd = nc_cache.get(sym.upper(), {})
 
         try:
-            new_row, archetype, tot_sc, final_action = build_result_row(
+            new_row, archetype, q_score, final_action = build_result_row(
                 sym, cmp, f, tech, rev_gr, xirr_val="", news_data=nd,
-                benchmark_ctx=benchmark_ctx
+                benchmark_ctx=benchmark_ctx, prev_signals=prev_signals,
             )
 
-            # Preserve news fields if build_result_row left them blank but prev_raw had content
-            for news_col in ("news_summary", "news_sentiment", "news_source"):
-                idx = C[news_col]
-                if idx < len(new_row) and not new_row[idx] and idx < len(prev_raw) and prev_raw[idx]:
-                    new_row[idx] = prev_raw[idx]
+            # Preserve existing News Flag if today's fetch returned 'None'
+            nf_idx = C["news_flag"]
+            if (
+                nf_idx < len(new_row)
+                and new_row[nf_idx] == "None"
+                and nf_idx < len(prev_raw)
+                and str(prev_raw[nf_idx]).strip() not in ("", "None")
+            ):
+                new_row[nf_idx] = prev_raw[nf_idx]
 
             updated_rows.append(new_row)
 
             prev_cmp = prev_raw[C["cmp"]] if C["cmp"] < len(prev_raw) else ""
-            prev_zone = prev_raw[C["buying_zone"]] if C["buying_zone"] < len(prev_raw) else ""
-            prev_score = prev_raw[C["total"]] if C["total"] < len(prev_raw) else ""
+            prev_lt = prev_raw[C["long_term_status"]] if C["long_term_status"] < len(prev_raw) else ""
+            prev_sw = prev_raw[C["swing_status"]] if C["swing_status"] < len(prev_raw) else ""
             prev_act = prev_raw[C["action"]] if C["action"] < len(prev_raw) else ""
 
-            new_zone = new_row[C["buying_zone"]]
-            new_score = new_row[C["total"]]
+            new_lt = new_row[C["long_term_status"]]
+            new_sw = new_row[C["swing_status"]]
             new_act = new_row[C["action"]]
 
-            if str(prev_zone) != str(new_zone) or str(prev_cmp) != str(cmp) or str(prev_score) != str(new_score):
+            if (
+                str(prev_lt) != str(new_lt)
+                or str(prev_sw) != str(new_sw)
+                or str(prev_act) != str(new_act)
+                or str(prev_cmp) != str(round(cmp, 2))
+            ):
                 changes.append({
                     "symbol": sym,
-                    "old_cmp": prev_cmp, "new_cmp": cmp,
-                    "old_zone": prev_zone, "new_zone": new_zone,
-                    "old_score": prev_score, "new_score": new_score,
+                    "old_cmp": prev_cmp, "new_cmp": round(cmp, 2),
+                    "old_lt": prev_lt, "new_lt": new_lt,
+                    "old_sw": prev_sw, "new_sw": new_sw,
                     "old_action": prev_act, "new_action": new_act,
                 })
         except Exception as e:
@@ -456,7 +545,8 @@ def main():
         for ch in changes:
             log.info(
                 f"[Morning] CHANGE | {ch['symbol']:<10} | CMP: {ch['old_cmp']} -> {ch['new_cmp']} | "
-                f"Zone: '{ch['old_zone']}' -> '{ch['new_zone']}' | Score: {ch['old_score']} -> {ch['new_score']}"
+                f"LT: '{ch['old_lt']}' -> '{ch['new_lt']}' | Swing: '{ch['old_sw']}' -> '{ch['new_sw']}' | "
+                f"Action: '{ch['old_action']}' -> '{ch['new_action']}'"
             )
         log.info("[Morning] DRY-RUN completed. No Google Sheet or Telegram modifications were made.")
         log_timing("workflow completed (dry-run)")
@@ -470,6 +560,10 @@ def main():
     for attempt in range(3):
         try:
             write_github_data(sh, updated_rows, tab_name="GITHUB DATA")
+            try:
+                github_data_signals.save_daily_signals(updated_rows)
+            except Exception as _sig_err:
+                log.warning(f"[Morning] Could not save daily signals snapshot: {_sig_err}")
             log.info("[Morning] Google Sheet update successful")
             sheet_write_success = True
             break

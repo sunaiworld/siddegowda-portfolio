@@ -222,8 +222,8 @@ class TestFutureBuyOpportunitySorting(unittest.TestCase):
 
     def test_watchlist_sorted_by_buying_zone_priority(self):
         """ADD AGGRESSIVELY (1) and ACCUMULATE (2) should appear before WAIT (4)."""
-        from github_data_builder import GITHUB_DATA_COLS
-        C = GITHUB_DATA_COLS
+        from legacy_sheet_schema import LEGACY_GITHUB_DATA_COLS
+        C = LEGACY_GITHUB_DATA_COLS
         n = max(C.values()) + 1
 
         def make_row(sym, zone, total):

@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..",
 import history_tracker
 import portfolio_analytics
 import future_buy_builder
-from github_data_builder import GITHUB_DATA_COLS
+from legacy_sheet_schema import LEGACY_GITHUB_DATA_COLS as GITHUB_DATA_COLS
 
 
 class MockWorksheet:

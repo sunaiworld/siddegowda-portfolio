@@ -1,329 +1,407 @@
-import os
-import json
-import time
+"""
+github_data_builder.py — Redesigned 45-column GITHUB DATA table builder & writer.
+
+Strict scope:
+  - Applies ONLY to the GITHUB DATA worksheet.
+  - Future Buy and all other tabs use `legacy_sheet_schema` and are never altered.
+  - Separates Long-term Status and Swing Status into two independent engines,
+    computes Action / Action Reason / Changed Today, stores all numeric/percentage
+    metrics in clean numeric formats, and outputs 'N/A' instead of silent 0s.
+"""
+
 import logging
-import statistics
-import requests
 import math
-from datetime import datetime, date, timezone
-from concurrent.futures import ThreadPoolExecutor, as_completed
-import numpy as np
-import pandas as pd
-import yfinance as yf
-import gspread
-from google.oauth2.service_account import Credentials
-import fund_cache
 
-import portfolio_analytics
-
-from news_engine.sources import google_news_rss
-from news_engine import classifier
+import sheet_writer
+from sheet_formatter import clear_all_formatting_reqs, build_github_data_format_requests
+from score_engine import get_archetype
+from github_data_engines import (
+    safe_float,
+    get_archetype_display,
+    normalize_debt_equity,
+    compute_cagr_from_history,
+    evaluate_cash_flow,
+    compute_quality_score,
+    compute_fair_value_range,
+    compute_relative_strength,
+    compute_swing_levels_and_rr,
+    evaluate_long_term_status,
+    evaluate_swing_status,
+    extract_news_flag,
+    derive_main_risk,
+    evaluate_action,
+)
+from github_data_signals import compute_changed_today
 
 log = logging.getLogger("portfolio")
 
-from config import *
-from score_engine import *
-from sheet_formatter import *
-from sheet_writer import *
-from valuation_volatility import evaluate_stock_framework
-from dcf_engine import calculate_dcf_value
-import sheet_writer
-
 
 # ══════════════════════════════════════════════
-# ROW COLUMN MAP — mirrors the list built in build_result_row().
-# Exported so telegram_bot / services read cached sheet rows
-# without re-deriving indices.
+# REDESIGNED GITHUB DATA SCHEMA (45 COLUMNS, 7 GROUPS)
 # ══════════════════════════════════════════════
 GITHUB_DATA_COLS = {
-    # Identity, Risk Profile & Size
-    "symbol": 0, "sector": 1, "industry": 2, "archetype": 3,
-    "econ_sens": 4, "inv_role": 5, "mcap": 6,
-    # Price Position
-    "low52": 7, "cmp": 8, "high52": 9, "pct_high": 10,
-    # Immediate Momentum & Risk
-    "day_chg_pct": 11, "return_1w": 12, "return_1m": 13, "return_3m": 14, "return_6m": 15, "trend": 16, "technical_setup": 17,
-    "rsi": 18, "vol_spike": 19, "beta": 20,
-    # Valuation Metrics
-    "eps": 21, "pe": 22, "bv": 23, "pb": 24, "div": 25, "fair_val": 26, "dcf": 27,
-    # Financial Health & Efficiency
-    "rev_growth": 28, "roe": 29, "roa": 30, "debt_eq": 31,
-    # Sentiment, Qualitative Data, Valuation & Volatility
-    "news_summary": 32, "news_sentiment": 33, "news_source": 34,
-    "strengths": 35, "weaknesses": 36,
-    "valuation_assessment": 37, "volatility_assessment": 38,
-    # Automated Scoring
-    "quality": 39, "valuation": 40, "timing": 41, "total": 42,
-    # Final Decision (MUST stay last)
-    "buying_zone": 43, "price_range": 44, "action": 45,
+    # 1. Stock Identification (0..2)
+    "symbol": 0,
+    "sector": 1,
+    "archetype": 2,
+    # 2. Decision Summary (3..7)
+    "long_term_status": 3,
+    "swing_status": 4,
+    "action": 5,
+    "action_reason": 6,
+    "changed_today": 7,
+    # 3. Market Overview (8..14)
+    "cmp": 8,
+    "pct_from_52w_high": 9,
+    "range_52w_pos_pct": 10,
+    "return_1w": 11,
+    "return_1m": 12,
+    "return_3m": 13,
+    "return_6m": 14,
+    # 4. Momentum & Swing Analysis (15..24)
+    "rs_nifty_1m": 15,
+    "rs_nifty_3m": 16,
+    "rs_sector_1m": 17,
+    "pct_above_50dma": 18,
+    "pct_above_200dma": 19,
+    "vol_ratio_5d_50d": 20,
+    "rsi": 21,
+    "base_tightness_pct": 22,
+    "risk_reward_ratio": 23,
+    "swing_levels": 24,
+    # 5. Business Quality (25..28)
+    "rev_growth_3y_cagr": 25,
+    "roe": 26,
+    "debt_eq": 27,
+    "quality_score": 28,
+    # 6. Valuation (29..32)
+    "pe": 29,
+    "fair_value_low": 30,
+    "fair_value_high": 31,
+    "prem_disc_fv_pct": 32,
+    # 7. Optional Research Information (33..44)
+    "industry": 33,
+    "mcap": 34,
+    "eps": 35,
+    "bv": 36,
+    "pb": 37,
+    "div_yield": 38,
+    "roa": 39,
+    "pat_growth_cagr": 40,
+    "cash_flow_check": 41,
+    "news_flag": 42,
+    "day_chg_pct": 43,
+    "main_risk": 44,
 }
 
-# Header text per column key
 GITHUB_DATA_HEADER_NAMES = {
-    "symbol": "Symbol", "sector": "Sector", "industry": "Industry", "archetype": "Archetype",
-    "econ_sens": "Economic Sensitivity", "inv_role": "Investor Role",
-    "technical_setup": "Technical Setup",
-    "low52": "52W Low", "cmp": "CMP", "high52": "52W High",
-    "buying_zone": "Buying Zone", "fair_val": "Fair Val", "dcf": "DCF", "price_range": "Buy/Sell Price Range",
-    "action": "Final Action", "trend": "Trend",
-    "day_chg_pct": "Day Chg%", "return_1w": "1W Return %", "return_1m": "1M Return %", "return_3m": "3M Return %", "return_6m": "6M Return %", "pct_high": "Buy 20% Less",
-    "pe": "PE", "eps": "EPS", "bv": "Book Value", "pb": "P/B",
-    "div": "Div Yield%",
+    "symbol": "Symbol",
+    "sector": "Sector",
+    "archetype": "Archetype",
+    "long_term_status": "Long-term Status",
+    "swing_status": "Swing Status",
+    "action": "Action",
+    "action_reason": "Action Reason",
+    "changed_today": "Changed Today",
+    "cmp": "CMP",
+    "pct_from_52w_high": "% from 52W High",
+    "range_52w_pos_pct": "52W Range Position %",
+    "return_1w": "1W Return %",
+    "return_1m": "1M Return %",
+    "return_3m": "3M Return %",
+    "return_6m": "6M Return %",
+    "rs_nifty_1m": "RS vs Nifty 50 (1M)",
+    "rs_nifty_3m": "RS vs Nifty 50 (3M)",
+    "rs_sector_1m": "RS vs Sector Index (1M)",
+    "pct_above_50dma": "% Above/Below 50 DMA",
+    "pct_above_200dma": "% Above/Below 200 DMA",
+    "vol_ratio_5d_50d": "Volume Ratio (5D/50D)",
     "rsi": "RSI",
-    "roe": "ROE%", "roa": "ROA%", "debt_eq": "Debt/Equity",
-    "rev_growth": "Rev Growth%", "beta": "Beta",
-    "strengths": "Strengths", "weaknesses": "Weaknesses",
-    "quality": "Quality Score", "valuation": "Valuation Score", "timing": "Timing Score", "total": "Total Score",
-    "vol_spike": "Vol Spike", "mcap": "Mkt Cap Cr",
-    "news_summary":   "News Summary & Digest",
-    "news_sentiment": "Sentiment & Score",
-    "news_source":    "News Source",
-    "valuation_assessment": "Valuation",
-    "volatility_assessment": "Volatility",
+    "base_tightness_pct": "Base Tightness %",
+    "risk_reward_ratio": "Risk-Reward Ratio",
+    "swing_levels": "Entry / SL / Target",
+    "rev_growth_3y_cagr": "Revenue Growth (3Y CAGR)",
+    "roe": "ROE %",
+    "debt_eq": "Debt/Equity",
+    "quality_score": "Quality Score",
+    "pe": "PE",
+    "fair_value_low": "Fair Value Low",
+    "fair_value_high": "Fair Value High",
+    "prem_disc_fv_pct": "Premium/Discount to Fair Value %",
+    "industry": "Industry",
+    "mcap": "Market Cap",
+    "eps": "EPS",
+    "bv": "Book Value",
+    "pb": "P/B",
+    "div_yield": "Dividend Yield",
+    "roa": "ROA",
+    "pat_growth_cagr": "PAT Growth CAGR",
+    "cash_flow_check": "Cash Flow Check",
+    "news_flag": "News Flag",
+    "day_chg_pct": "Day Change %",
+    "main_risk": "Main Risk",
 }
 
-# Column pixel width per key
 GITHUB_DATA_COL_WIDTHS = {
-    "symbol": 100, "sector": 75, "industry": 90, "archetype": 80,
-    "econ_sens": 110, "inv_role": 110,
-    "technical_setup": 110,
-    "low52": 60, "cmp": 65, "high52": 60,
-    "buying_zone": 115, "fair_val": 70, "dcf": 75, "price_range": 150,
-    "action": 90, "trend": 90,
-    "day_chg_pct": 55, "return_1w": 65, "return_1m": 65, "return_3m": 65, "return_6m": 65, "pct_high": 75,
-    "pe": 45, "eps": 45, "bv": 55, "pb": 45,
-    "div": 50,
-    "rsi": 45,
-    "roe": 50, "roa": 50, "debt_eq": 55,
-    "rev_growth": 55, "beta": 45,
-    "strengths": 200, "weaknesses": 200,
-    "quality": 55, "valuation": 60, "timing": 55, "total": 55,
-    "vol_spike": 55, "mcap": 70,
-    "news_summary":   65,
-    "news_sentiment": 55,
-    "news_source":    80,
-    "valuation_assessment": 540,
-    "volatility_assessment": 540,
+    "symbol": 100,
+    "sector": 135,
+    "archetype": 140,
+    "long_term_status": 145,
+    "swing_status": 155,
+    "action": 115,
+    "action_reason": 230,
+    "changed_today": 100,
+    "cmp": 85,
+    "pct_from_52w_high": 110,
+    "range_52w_pos_pct": 125,
+    "return_1w": 88,
+    "return_1m": 88,
+    "return_3m": 88,
+    "return_6m": 88,
+    "rs_nifty_1m": 115,
+    "rs_nifty_3m": 115,
+    "rs_sector_1m": 125,
+    "pct_above_50dma": 120,
+    "pct_above_200dma": 125,
+    "vol_ratio_5d_50d": 120,
+    "rsi": 72,
+    "base_tightness_pct": 110,
+    "risk_reward_ratio": 110,
+    "swing_levels": 190,
+    "rev_growth_3y_cagr": 135,
+    "roe": 80,
+    "debt_eq": 95,
+    "quality_score": 100,
+    "pe": 75,
+    "fair_value_low": 105,
+    "fair_value_high": 105,
+    "prem_disc_fv_pct": 150,
+    "industry": 155,
+    "mcap": 110,
+    "eps": 80,
+    "bv": 95,
+    "pb": 72,
+    "div_yield": 95,
+    "roa": 78,
+    "pat_growth_cagr": 120,
+    "cash_flow_check": 160,
+    "news_flag": 135,
+    "day_chg_pct": 95,
+    "main_risk": 215,
 }
 
-# Group label → (start_key, end_key inclusive) using GITHUB_DATA_COLS keys.
-# Drives the merged banner row written above the normal column headers.
 GROUP_DEFS = [
-    ("symbol",       "mcap",                  "Group 1: Identity, Risk Profile & Size"),
-    ("low52",        "pct_high",              "Group 2: Price Position (Where is it right now?)"),
-    ("day_chg_pct",  "beta",                  "Group 3: Immediate Momentum & Risk (Short-term action)"),
-    ("eps",          "dcf",                   "Group 4: Valuation (Is the price justified?)"),
-    ("rev_growth",   "debt_eq",               "Group 5: Financial Health & Efficiency (Business quality)"),
-    ("news_summary", "volatility_assessment", "Group 6: Sentiment, SWOT, Valuation & Volatility"),
-    ("quality",      "total",                 "Group 7: Automated Scoring (System's composite ratings)"),
-    ("buying_zone",  "action",                "Group 8: Final Decision (Actionable output - MUST be last)"),
+    ("symbol",             "archetype",        "1. STOCK IDENTIFICATION"),
+    ("long_term_status",   "changed_today",    "2. DECISION SUMMARY"),
+    ("cmp",                "return_6m",        "3. MARKET OVERVIEW"),
+    ("rs_nifty_1m",        "swing_levels",     "4. MOMENTUM & SWING ANALYSIS"),
+    ("rev_growth_3y_cagr", "quality_score",    "5. BUSINESS QUALITY"),
+    ("pe",                 "prem_disc_fv_pct", "6. VALUATION"),
+    ("industry",           "main_risk",        "7. OPTIONAL RESEARCH INFORMATION"),
 ]
 
 
-def _resolve_rev_growth(sym, rev_gr, f):
-    """Resolve comparable YoY Rev Growth % from direct fetch or cached rev_history/yf_rev_growth."""
-    if rev_gr is not None:
-        try:
-            v = float(rev_gr)
-            if not (math.isnan(v) or math.isinf(v)):
-                return round(v, 2)
-        except (TypeError, ValueError):
-            pass
+def _na(val, digits=2):
+    """Return rounded numeric value when present, or explicit 'N/A' (never silent 0)."""
+    v = safe_float(val)
+    if v is None:
+        return "N/A"
+    return round(v, digits)
 
-    rev_hist = (f or {}).get("rev_history") or {}
-    if isinstance(rev_hist, dict) and len(rev_hist) >= 2:
-        yr_vals = []
-        for k, v in rev_hist.items():
-            try:
-                yr_vals.append((int(str(k)), float(v)))
-            except (TypeError, ValueError):
-                continue
-        yr_vals.sort(key=lambda x: x[0], reverse=True)
-        for i in range(len(yr_vals) - 1):
-            y0, r0 = yr_vals[i]
-            y1, r1 = yr_vals[i + 1]
-            if (y0 - y1) == 1 and r1 > 0:
-                return round(((r0 / r1) - 1.0) * 100.0, 2)
 
-    yf_rg = (f or {}).get("yf_rev_growth")
-    if yf_rg is not None:
-        try:
-            v = float(yf_rg)
-            if not (math.isnan(v) or math.isinf(v)):
-                return round(v, 2)
-        except (TypeError, ValueError):
-            pass
+def _na_int(val):
+    v = safe_float(val)
+    if v is None:
+        return "N/A"
+    return int(round(v))
 
-    log.info(f"Rev Growth% set to N/A for {sym}: no comparable revenue periods available")
-    return None
 
-# ══════════════════════════════════════════════
-# BUILD A SINGLE RESULT ROW
-# Shared by the Portfolio (GITHUB DATA) pipeline and any
-# watchlist-only tab (e.g. Future Buy). Keeps row layout,
-# scoring, and formatting identical everywhere.
-# xirr_val is left as "" for watchlist symbols (no holdings).
-# ══════════════════════════════════════════════
-def build_result_row(sym, cmp, f, tech, rev_gr, xirr_val="", news_data=None, benchmark_ctx=None, portfolio_ctx=None):
-    sector   = f.get("sector", "")
-    industry = f.get("industry", "")
-    high52   = f.get("high52")
-    low52    = f.get("low52")
-    mcap_cr  = f.get("mcap_cr")
+def build_result_row(
+    sym,
+    cmp,
+    f,
+    tech,
+    rev_gr,
+    xirr_val="",
+    news_data=None,
+    benchmark_ctx=None,
+    portfolio_ctx=None,
+    prev_signals=None,
+):
+    """
+    Build one 45-column row for the redesigned GITHUB DATA sheet.
+    Returns `(row, archetype, quality_score_or_0, action)` to preserve caller tuple shape.
+    """
+    f = f or {}
+    tech = tech or {}
 
-    archetype = get_archetype(sym, sector, industry)
-    econ_sens, inv_role = get_archetype_risk_profile(archetype)
+    sector_raw = str(f.get("sector") or "").strip()
+    industry_raw = str(f.get("industry") or "").strip()
+    archetype = get_archetype(sector_raw, industry_raw, sym)
+    archetype_display = get_archetype_display(archetype)
+    is_etf = (archetype == "ETF")
 
-    pct_high         = round((cmp - high52) / high52 * 100, 2) if high52 else ""
-    pct_high_display = f"{pct_high}%" if pct_high != "" else ""
-    mcap_fmt         = indian_cr(mcap_cr) if mcap_cr else ""
+    sector_out = "ETF / Index" if is_etf and not sector_raw else (sector_raw or "N/A")
+    industry_out = "Exchange Traded Fund" if is_etf and not industry_raw else (industry_raw or "N/A")
 
-    rsi         = tech.get("rsi", "")
-    sma200      = tech.get("sma200", "")
-    vol_spike   = tech.get("vol_spike", "")
-    trend       = tech.get("trend", "")
-    cross       = tech.get("cross", "")
-    day_chg_pct = tech.get("day_chg_pct", "")
-    return_1w   = tech.get("return_1w", "")
-    return_1m   = tech.get("return_1m", "")
-    return_3m   = tech.get("return_3m", "")
-    return_6m   = tech.get("return_6m", "")
+    cmp_v = safe_float(cmp) or safe_float(tech.get("cmp"))
 
-    # News signals (already fetched by the news engine; zero cost here).
-    # Passed as optional keys — scoring degrades gracefully to zero if absent.
-    _nd = news_data or {}
-    _bull = _nd.get("bullish_score", "")
-    _bear = _nd.get("bearish_score", "")
-    try:
-        _bull = float(_bull) if _bull != "" else None
-    except (TypeError, ValueError):
-        _bull = None
-    try:
-        _bear = float(_bear) if _bear != "" else None
-    except (TypeError, ValueError):
-        _bear = None
+    # 52W calculations from technicals first, falling back to fundamentals high52/low52
+    high52_v = safe_float(tech.get("high52_tech")) or safe_float(f.get("high52"))
+    low52_v = safe_float(tech.get("low52_tech")) or safe_float(f.get("low52"))
 
-    eff_rev_gr = _resolve_rev_growth(sym, rev_gr, f)
+    pct_from_52h = safe_float(tech.get("pct_from_52w_high"))
+    if pct_from_52h is None and cmp_v and high52_v and high52_v > 0:
+        pct_from_52h = round((cmp_v - high52_v) / high52_v * 100.0, 2)
 
-    metrics = {
-        "roe":                f.get("roe"),
-        "roa":                f.get("roa"),
-        "roce":               f.get("roce"),
-        "rev_growth":         eff_rev_gr,
-        "debt_eq":            f.get("debt_eq"),
-        "pe":                 f.get("pe"),
-        "pb":                 f.get("pb"),
-        "div":                f.get("div"),
-        "rsi":                rsi if rsi != "" else None,
-        "sma200":             sma200 if sma200 != "" else None,
-        "cmp":                cmp,
-        "vol_spike":          vol_spike if vol_spike != "" else None,
-        "cross":              cross,
-        # News signals — optional, never None-safe guard needed in scorer
-        "news_sentiment":     _nd.get("sentiment", ""),
-        "news_bullish_score": _bull,
-        "news_bearish_score": _bear,
-    }
+    range_52_pos = safe_float(tech.get("range_52w_pos_pct"))
+    if range_52_pos is None and cmp_v and high52_v and low52_v and high52_v > low52_v:
+        range_52_pos = round(max(0.0, min(100.0, (cmp_v - low52_v) / (high52_v - low52_v) * 100.0)), 2)
 
-    q_sc, v_sc, t_sc, tot_sc, final_action, strengths, weaknesses = compute_unified_score(
-        sym, archetype, metrics
+    # Returns & technicals
+    day_chg = safe_float(tech.get("day_chg_pct"))
+    ret_1w = safe_float(tech.get("return_1w"))
+    ret_1m = safe_float(tech.get("return_1m"))
+    ret_3m = safe_float(tech.get("return_3m"))
+    ret_6m = safe_float(tech.get("return_6m"))
+    pct_50dma = safe_float(tech.get("pct_above_50dma"))
+    pct_200dma = safe_float(tech.get("pct_above_200dma"))
+    vol_ratio = safe_float(tech.get("vol_ratio_5d_50d"))
+    rsi_v = safe_float(tech.get("rsi"))
+    base_tight = safe_float(tech.get("base_tightness_pct"))
+
+    # Relative strength vs Nifty 50 and Sector Index
+    rs_nifty_1m, rs_nifty_3m, rs_sector_1m = compute_relative_strength(
+        sym, archetype, f, tech, benchmark_ctx
     )
-    
-    buying_zone = calculate_buying_zone(q_sc, v_sc, tot_sc, metrics)
 
-    # Build price range metrics with EPS and BV for price range calculation
-    price_range_metrics = dict(metrics)
-    price_range_metrics["eps"] = f.get("eps")
-    price_range_metrics["bv"]  = f.get("bv")
-    price_range_metrics["cmp"] = cmp
-    price_range, fair_val = calculate_price_range(archetype, price_range_metrics)
+    # Swing levels & Risk-Reward (~7% SL, ~20% target)
+    rr_ratio, swing_levels_str, _entry, _sl, _tgt = compute_swing_levels_and_rr(cmp_v, tech)
 
-    strengths_str   = " | ".join(strengths)
-    weaknesses_str  = " | ".join(weaknesses)
-    technical_setup = classify_technical_setup(tech, cmp)
+    # Fundamentals (strictly N/A for ETFs where corporate financials don't apply)
+    if is_etf:
+        mcap_v = safe_float(f.get("mcap_cr"))
+        pe_v = safe_float(f.get("pe"))
+        div_v = safe_float(f.get("div"))
+        eps_v = bv_v = pb_v = roe_v = roa_v = debt_ratio = None
+        rev_cagr = pat_cagr = None
+        cf_label, cf_healthy = "N/A (ETF)", None
+        quality_score = None
+        fv_low = fv_high = prem_disc_pct = None
+    else:
+        mcap_v = safe_float(f.get("mcap_cr"))
+        if mcap_v is not None and mcap_v <= 0:
+            mcap_v = None
+        pe_v = safe_float(f.get("pe"))
+        eps_v = safe_float(f.get("eps"))
+        bv_v = safe_float(f.get("bv"))
+        pb_v = safe_float(f.get("pb"))
+        div_v = safe_float(f.get("div"))
+        roe_v = safe_float(f.get("roe"))
+        roa_v = safe_float(f.get("roa"))
+        debt_ratio = normalize_debt_equity(f, archetype)
 
+        rev_fallback = rev_gr if rev_gr is not None else safe_float(f.get("yf_rev_growth"))
+        rev_cagr = compute_cagr_from_history(f.get("rev_history"), max_span_years=3, fallback_yoy=rev_fallback)
+        pat_cagr = compute_cagr_from_history(f.get("ni_history"), max_span_years=3, fallback_yoy=f.get("earnings_growth"))
+
+        cf_label, cf_healthy = evaluate_cash_flow(f, archetype)
+        quality_score = compute_quality_score(f, archetype, rev_cagr, pat_cagr, debt_ratio, cf_healthy)
+        fv_low, fv_high, prem_disc_pct, _mult_fv, _dcf_fv = compute_fair_value_range(
+            sym, cmp_v, f, tech, rev_cagr, archetype
+        )
+
+    # Independent Engine 1: Long-term Status
+    lt_status, lt_reason = evaluate_long_term_status(
+        sym, cmp_v, f, archetype, quality_score, roe_v, roa_v,
+        rev_cagr, pat_cagr, debt_ratio, cf_healthy, prem_disc_pct,
+    )
+
+    # Independent Engine 2: Swing Status
+    swing_status, swing_reason = evaluate_swing_status(
+        sym, cmp_v, tech, rs_nifty_1m, rs_nifty_3m, rs_sector_1m
+    )
+
+    # News Flag & Main Risk
+    news_flag = extract_news_flag(news_data)
+    main_risk = derive_main_risk(
+        archetype, roe_v, roa_v, rev_cagr, pat_cagr, debt_ratio,
+        cf_healthy, prem_disc_pct, tech, news_flag,
+    )
+
+    # Action Engine & Changed Today
+    action, action_reason = evaluate_action(
+        archetype, lt_status, swing_status, rr_ratio, rsi_v, news_flag,
+        rs_nifty_1m, prem_disc_pct,
+    )
+    if not action_reason:
+        action_reason = swing_reason or lt_reason or "No clear catalyst"
+    changed_today = compute_changed_today(sym, lt_status, swing_status, action, prev_signals or {})
+
+    # Populate row in exact GITHUB_DATA_COLS order (45 columns)
+    row = [""] * len(GITHUB_DATA_COLS)
     C = GITHUB_DATA_COLS
-    row = [""] * len(C)
-    row[C["symbol"]]         = sym
-    row[C["sector"]]         = sector
-    row[C["industry"]]       = industry
-    row[C["archetype"]]      = archetype
-    row[C["econ_sens"]]      = econ_sens
-    row[C["inv_role"]]       = inv_role
-    row[C["technical_setup"]]= technical_setup
-    row[C["low52"]]          = low52 or ""
-    row[C["cmp"]]            = round(cmp, 2) if cmp else ""
-    row[C["high52"]]         = high52 or ""
-    row[C["buying_zone"]]    = buying_zone
-    row[C["fair_val"]]       = fair_val
-    dcf_res = calculate_dcf_value(
-        sym, cmp, f=f, tech=tech, rev_gr=eff_rev_gr, archetype=archetype
-    )
-    if dcf_res["dcf_price"] is None:
-        log.info(f"DCF set to N/A for {sym}: {dcf_res['reason']}")
-    row[C["dcf"]]            = dcf_res["dcf_display"]
-    row[C["price_range"]]    = price_range
-    row[C["action"]]         = final_action
-    row[C["trend"]]          = trend
-    row[C["day_chg_pct"]]    = day_chg_pct
-    row[C["return_1w"]]      = return_1w
-    row[C["return_1m"]]      = return_1m
-    row[C["return_3m"]]      = return_3m
-    row[C["return_6m"]]      = return_6m
-    row[C["pct_high"]]       = pct_high_display
-    row[C["pe"]]             = f.get("pe") or ""
-    row[C["eps"]]            = f.get("eps") or ""
-    row[C["bv"]]             = f.get("bv") or ""
-    row[C["pb"]]             = f.get("pb") or ""
-    row[C["div"]]            = f.get("div") or ""
-    row[C["rsi"]]            = rsi
-    row[C["roe"]]            = f.get("roe") or ""
-    row[C["roa"]]            = f.get("roa") or ""
-    row[C["debt_eq"]]        = f.get("debt_eq") if f.get("debt_eq") is not None else ""
-    row[C["rev_growth"]]     = eff_rev_gr if eff_rev_gr is not None else "N/A"
-    row[C["beta"]]           = tech.get("beta_nifty") if tech.get("beta_nifty") is not None else (f.get("beta") or "")
-    row[C["strengths"]]      = strengths_str
-    row[C["weaknesses"]]     = weaknesses_str
-    row[C["quality"]]        = q_sc
-    row[C["valuation"]]      = v_sc
-    row[C["timing"]]         = t_sc
-    row[C["total"]]          = tot_sc
-    row[C["vol_spike"]]      = vol_spike
-    row[C["mcap"]]           = mcap_fmt
 
-    # ── News Engine fields (Phase 3 Condensed: 3 columns) ─────────
-    nd = news_data or {}
-    digest = nd.get("digest", "") or ""
-    reason = nd.get("reason", "") or ""
-    if digest and reason and reason not in digest:
-        summary_full = f"{digest} ({reason})"
-    else:
-        summary_full = digest or reason or ""
+    # 1. Stock Identification
+    row[C["symbol"]] = sym
+    row[C["sector"]] = sector_out
+    row[C["archetype"]] = archetype_display
 
-    sentiment = nd.get("sentiment", "") or ""
-    bull_sc = nd.get("bullish_score")
-    bear_sc = nd.get("bearish_score")
-    if sentiment == "Bullish" and bull_sc is not None:
-        sent_str = f"{sentiment} ({int(bull_sc)}/10)"
-    elif sentiment == "Bearish" and bear_sc is not None:
-        sent_str = f"{sentiment} ({int(bear_sc)}/10)"
-    elif sentiment:
-        sent_str = sentiment
-    else:
-        sent_str = ""
+    # 2. Decision Summary
+    row[C["long_term_status"]] = lt_status
+    row[C["swing_status"]] = swing_status
+    row[C["action"]] = action
+    row[C["action_reason"]] = action_reason
+    row[C["changed_today"]] = changed_today
 
-    row[C["news_summary"]]   = summary_full
-    row[C["news_sentiment"]] = sent_str
-    row[C["news_source"]]    = nd.get("source", "")
+    # 3. Market Overview
+    row[C["cmp"]] = _na(cmp_v)
+    row[C["pct_from_52w_high"]] = _na(pct_from_52h)
+    row[C["range_52w_pos_pct"]] = _na(range_52_pos)
+    row[C["return_1w"]] = _na(ret_1w)
+    row[C["return_1m"]] = _na(ret_1m)
+    row[C["return_3m"]] = _na(ret_3m)
+    row[C["return_6m"]] = _na(ret_6m)
 
-    val_text, vol_text, _ = evaluate_stock_framework(
-        sym, cmp, f=f, tech=tech, rev_gr=eff_rev_gr, archetype=archetype,
-        benchmark_ctx=benchmark_ctx, portfolio_ctx=portfolio_ctx,
-    )
-    row[C["valuation_assessment"]]  = val_text
-    row[C["volatility_assessment"]] = vol_text
+    # 4. Momentum & Swing Analysis
+    row[C["rs_nifty_1m"]] = _na(rs_nifty_1m)
+    row[C["rs_nifty_3m"]] = _na(rs_nifty_3m)
+    row[C["rs_sector_1m"]] = _na(rs_sector_1m)
+    row[C["pct_above_50dma"]] = _na(pct_50dma)
+    row[C["pct_above_200dma"]] = _na(pct_200dma)
+    row[C["vol_ratio_5d_50d"]] = _na(vol_ratio)
+    row[C["rsi"]] = _na(rsi_v)
+    row[C["base_tightness_pct"]] = _na(base_tight)
+    row[C["risk_reward_ratio"]] = _na(rr_ratio)
+    row[C["swing_levels"]] = swing_levels_str
 
-    return row, archetype, tot_sc, final_action
+    # 5. Business Quality
+    row[C["rev_growth_3y_cagr"]] = _na(rev_cagr)
+    row[C["roe"]] = _na(roe_v)
+    row[C["debt_eq"]] = "N/A" if (archetype in ("FINANCIAL_BANK", "FINANCIAL_NBFC", "FINANCIAL_INSURANCE") and debt_ratio is None) else _na(debt_ratio)
+    row[C["quality_score"]] = _na_int(quality_score)
+
+    # 6. Valuation
+    row[C["pe"]] = _na(pe_v)
+    row[C["fair_value_low"]] = _na(fv_low)
+    row[C["fair_value_high"]] = _na(fv_high)
+    row[C["prem_disc_fv_pct"]] = _na(prem_disc_pct)
+
+    # 7. Optional Research Information
+    row[C["industry"]] = industry_out
+    row[C["mcap"]] = _na_int(mcap_v)
+    row[C["eps"]] = _na(eps_v)
+    row[C["bv"]] = _na(bv_v)
+    row[C["pb"]] = _na(pb_v)
+    row[C["div_yield"]] = _na(div_v)
+    row[C["roa"]] = _na(roa_v)
+    row[C["pat_growth_cagr"]] = _na(pat_cagr)
+    row[C["cash_flow_check"]] = cf_label
+    row[C["news_flag"]] = news_flag
+    row[C["day_chg_pct"]] = _na(day_chg)
+    row[C["main_risk"]] = main_risk
+
+    return row, archetype, (quality_score if quality_score is not None else 0), action
 
 
 def clean_row(row):
@@ -335,18 +413,9 @@ def write_github_data(sh, rows, tab_name="GITHUB DATA"):
     num_cols = len(C)
 
     headers = [""] * num_cols
-    widths  = [70] * num_cols
     for key, idx in C.items():
         headers[idx] = GITHUB_DATA_HEADER_NAMES.get(key, key)
-        widths[idx]  = GITHUB_DATA_COL_WIDTHS.get(key, 70)
 
-    # Group header row — one label per group, placed in the leftmost cell
-    # of its range. mergeCells (below) visually spans it across the group.
-    # FROZEN_COLS must match freeze_cols passed to get_structural_format_reqs
-    # below: Sheets API refuses to merge a range spanning the frozen/
-    # non-frozen boundary, so any group crossing it (currently just Group 1,
-    # since Symbol/col A is frozen) gets its label placed at the first
-    # unfrozen column instead — matching where the merge actually starts.
     FROZEN_COLS = 1
     group_ranges = [(C[sk], C[ek], label) for sk, ek, label in GROUP_DEFS]
     group_row = [""] * num_cols
@@ -366,33 +435,30 @@ def write_github_data(sh, rows, tab_name="GITHUB DATA"):
     try:
         sheet_writer.clear_sheet_safe(ws)
     except Exception as e:
-        log.error(f"[write_github_data] watchlist='{tab_name}' tab='{tab_name}' stage='clear worksheet' failed ({type(e).__name__}): {e}")
+        log.error(f"[write_github_data] tab='{tab_name}' stage='clear worksheet' failed ({type(e).__name__}): {e}")
         raise
 
     try:
         sheet_writer.batch_update_safe(sh, clear_all_formatting_reqs(ws.id))
     except Exception as e:
-        log.error(f"[write_github_data] watchlist='{tab_name}' tab='{tab_name}' stage='clear formatting' failed ({type(e).__name__}): {e}")
+        log.error(f"[write_github_data] tab='{tab_name}' stage='clear formatting' failed ({type(e).__name__}): {e}")
         raise
 
     try:
         sheet_writer.update_sheet_safe(ws, "A1", all_data, value_input_option="USER_ENTERED")
     except Exception as e:
-        log.error(f"[write_github_data] watchlist='{tab_name}' tab='{tab_name}' stage='write row data + headers' failed ({type(e).__name__}): {e}. "
-                  f"Worksheet was already cleared — '{tab_name}' has no data/formatting until the next successful run.")
+        log.error(f"[write_github_data] tab='{tab_name}' stage='write row data + headers' failed ({type(e).__name__}): {e}.")
         raise
 
     clear_filter_req = {"clearBasicFilter": {"sheetId": ws.id}}
     reqs = [clear_filter_req] + build_github_data_format_requests(
-        ws.id, rows, start_row=0, freeze_rows=2, freeze_cols=1
+        ws.id, rows, start_row=0, freeze_rows=2, freeze_cols=1, tab_name=tab_name
     )
 
     try:
         sheet_writer.batch_update_safe(sh, reqs)
     except Exception as e:
-        log.error(f"[write_github_data] watchlist='{tab_name}' tab='{tab_name}' stage='apply formatting' "
-                  f"failed ({type(e).__name__}): {e}. Row data was written but '{tab_name}' may be "
-                  f"partially/un-styled until the next successful run.")
+        log.error(f"[write_github_data] tab='{tab_name}' stage='apply formatting' failed ({type(e).__name__}): {e}.")
         raise
 
     log.info(f"{tab_name} tab written and formatted ({len(rows)} rows)")

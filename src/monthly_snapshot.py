@@ -26,6 +26,10 @@ from github_data_builder import (
     GITHUB_DATA_HEADER_NAMES,
     clean_row,
 )
+from legacy_sheet_schema import (
+    LEGACY_GITHUB_DATA_COLS,
+    LEGACY_GITHUB_DATA_HEADER_NAMES,
+)
 import sheet_formatter
 import sheet_writer
 
@@ -50,7 +54,7 @@ GITHUB_DATA_HISTORY_HEADERS = ["Snapshot Date", "Snapshot Month"] + [
 
 FUTURE_BUY_HISTORY_HEADERS = [
     "Snapshot Date", "Snapshot Month", "Rank", "Portfolio Fit", "Tranche Guidance"
-] + [GITHUB_DATA_HEADER_NAMES.get(k, k) for k in GITHUB_DATA_COLS.keys()]
+] + [LEGACY_GITHUB_DATA_HEADER_NAMES.get(k, k) for k in LEGACY_GITHUB_DATA_COLS.keys()]
 
 
 def get_last_trading_day_of_month(year: int, month: int) -> date:
@@ -245,7 +249,7 @@ def build_future_buy_snapshot_rows(
     Prepares complete Future Buy rows for the historical snapshot:
     [Snapshot Date, Snapshot Month, Rank, Portfolio Fit, Tranche Guidance, ...41 metrics...]
     """
-    C = GITHUB_DATA_COLS
+    C = LEGACY_GITHUB_DATA_COLS
     out_rows = []
 
     for rank, r in enumerate(future_buy_rows, 1):
@@ -482,10 +486,10 @@ def check_and_record_monthly_snapshots(
     if gh_snap_rows:
         gh_ws.append_rows(gh_snap_rows, value_input_option="USER_ENTERED")
         total_gh_rows = len(gh_ws.get_all_values()) - 1
-        # GITHUB DATA History Total Score is col 39 (0-indexed), Action is col 42
+        q_col_idx = GITHUB_DATA_COLS.get("quality_score")
         _format_history_tab(
             sh, gh_ws, GITHUB_DATA_HISTORY_HEADERS, total_gh_rows,
-            total_score_col=2 + GITHUB_DATA_COLS["total"],
+            total_score_col=(2 + q_col_idx) if q_col_idx is not None else None,
             action_col=2 + GITHUB_DATA_COLS["action"],
             new_rows_count=len(gh_snap_rows)
         )
@@ -497,8 +501,8 @@ def check_and_record_monthly_snapshots(
         # Future Buy History has 5 prepended cols (Date, Month, Rank, Fit, Tranche), so Total Score is col 5 + total
         _format_history_tab(
             sh, fb_ws, FUTURE_BUY_HISTORY_HEADERS, total_fb_rows,
-            total_score_col=5 + GITHUB_DATA_COLS["total"],
-            action_col=5 + GITHUB_DATA_COLS["action"],
+            total_score_col=5 + LEGACY_GITHUB_DATA_COLS["total"],
+            action_col=5 + LEGACY_GITHUB_DATA_COLS["action"],
             new_rows_count=len(fb_snap_rows)
         )
         log.info(f"Monthly Snapshot: Appended {len(fb_snap_rows)} rows to '{FUTURE_BUY_HISTORY_TAB}'")

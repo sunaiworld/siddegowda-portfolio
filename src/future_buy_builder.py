@@ -23,7 +23,14 @@ log = logging.getLogger("portfolio")
 
 from config import *
 from sheet_formatter import *
-from github_data_builder import build_result_row
+from legacy_sheet_schema import (
+    build_legacy_result_row,
+    LEGACY_GITHUB_DATA_COLS,
+    LEGACY_GITHUB_DATA_HEADER_NAMES,
+    LEGACY_GITHUB_DATA_COL_WIDTHS,
+    LEGACY_GROUP_DEFS,
+    clean_row,
+)
 from score_engine import *
 from data_fetcher import fetch_prices_batch, fetch_technicals, fetch_rev_growth, get_benchmark_context
 
@@ -115,7 +122,7 @@ def process_watchlist_tab(sh, tab_name, symbols, nc_cache=None, shared_prices=No
             "sector_wt_pct": (sector_weights or {}).get(sec_name) if sec_name else None,
         }
 
-        row, archetype, tot_sc, final_action = build_result_row(
+        row, archetype, tot_sc, final_action = build_legacy_result_row(
             sym, cmp, f, tech, rev_gr, xirr_val="", news_data=nd if nd else None,
             benchmark_ctx=benchmark_ctx, portfolio_ctx=p_ctx,
         )
@@ -131,8 +138,7 @@ def process_watchlist_tab(sh, tab_name, symbols, nc_cache=None, shared_prices=No
         "❌ WAIT": 4,
         "🔎 INVESTIGATE": 5,
     }
-    from github_data_builder import GITHUB_DATA_COLS
-    C_MAP = GITHUB_DATA_COLS
+    C_MAP = LEGACY_GITHUB_DATA_COLS
     def _watchlist_sort_key(r):
         zone_str = str(r[C_MAP["buying_zone"]]).strip() if len(r) > C_MAP["buying_zone"] else ""
         z_rank = ZONE_RANK.get(zone_str, 9)
@@ -155,23 +161,19 @@ def write_future_buy_tab(sh, rows, tab_name="Future Buy", sector_weights=None, p
     Writes the Future Buy watchlist tab with the complete watchlist ordered
     opportunity-first with full GITHUB DATA styling and group headers.
     """
-    from github_data_builder import (
-        GITHUB_DATA_COLS, GITHUB_DATA_HEADER_NAMES, GITHUB_DATA_COL_WIDTHS,
-        GROUP_DEFS, clean_row
-    )
     from sheet_writer import clear_sheet_safe, update_sheet_safe, batch_update_safe
 
-    C = GITHUB_DATA_COLS
+    C = LEGACY_GITHUB_DATA_COLS
     num_cols = len(C)
 
     FROZEN_COLS = 1
     headers = [""] * num_cols
     widths  = [70] * num_cols
     for key, idx in C.items():
-        headers[idx] = GITHUB_DATA_HEADER_NAMES.get(key, key)
-        widths[idx]  = GITHUB_DATA_COL_WIDTHS.get(key, 70)
+        headers[idx] = LEGACY_GITHUB_DATA_HEADER_NAMES.get(key, key)
+        widths[idx]  = LEGACY_GITHUB_DATA_COL_WIDTHS.get(key, 70)
 
-    group_ranges = [(C[sk], C[ek], label) for sk, ek, label in GROUP_DEFS]
+    group_ranges = [(C[sk], C[ek], label) for sk, ek, label in LEGACY_GROUP_DEFS]
     group_row = [""] * num_cols
     for start_col, end_col, label in group_ranges:
         label_col = FROZEN_COLS if (start_col < FROZEN_COLS <= end_col) else start_col
@@ -208,7 +210,7 @@ def write_future_buy_tab(sh, rows, tab_name="Future Buy", sector_weights=None, p
         raise
 
     reqs = [{"clearBasicFilter": {"sheetId": ws.id}}]
-    reqs += build_github_data_format_requests(
+    reqs += build_legacy_github_data_format_requests(
         ws.id, rows, start_row=0, freeze_rows=2, freeze_cols=1, tab_name=tab_name
     )
 

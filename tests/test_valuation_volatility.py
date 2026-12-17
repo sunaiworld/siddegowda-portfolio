@@ -188,34 +188,21 @@ class TestVolatilityAndDecisionFramework(unittest.TestCase):
             "TESTIT", 2200.0, f, tech, 14.0, benchmark_ctx=self._indian_benchmarks()
         )
         C = github_data_builder.GITHUB_DATA_COLS
-        self.assertEqual(len(row), 46)
-        self.assertEqual(C["dcf"], C["fair_val"] + 1)
-        self.assertEqual(C["valuation_assessment"], C["weaknesses"] + 1)
-        self.assertEqual(C["volatility_assessment"], C["weaknesses"] + 2)
-        self.assertTrue(row[C["valuation_assessment"]].startswith(("Undervalued", "Deeply Undervalued", "Fairly Valued")))
-        self.assertTrue(row[C["volatility_assessment"]].startswith(("Low Volatility", "Moderate Volatility")))
-        self.assertEqual(len(monthly_snapshot.GITHUB_DATA_HISTORY_HEADERS), 2 + 46)
+        self.assertEqual(len(row), 45)
+        self.assertEqual(C["fair_value_high"], C["fair_value_low"] + 1)
+        self.assertEqual(C["prem_disc_fv_pct"], C["fair_value_high"] + 1)
+        self.assertIn(row[C["long_term_status"]], ("Strong + Attractive", "Strong + Fair", "Strong + Expensive", "Weak", "Deteriorating"))
+        self.assertEqual(len(monthly_snapshot.GITHUB_DATA_HISTORY_HEADERS), 2 + 45)
         self.assertEqual(len(monthly_snapshot.FUTURE_BUY_HISTORY_HEADERS), 5 + 46)
 
         reqs = sheet_formatter.build_github_data_format_requests(1, [row], start_row=0, tab_name="GITHUB DATA")
-        val_col = C["valuation_assessment"]
-        vol_col = C["volatility_assessment"]
-        news_sum_col = C["news_summary"]
-        news_sent_col = C["news_sentiment"]
-        val_color_reqs = [
-            r for r in reqs if "repeatCell" in r
-            and r["repeatCell"]["range"].get("startColumnIndex") == val_col
-            and r["repeatCell"]["range"].get("endColumnIndex") == val_col + 1
-            and "fontSize" in r["repeatCell"]["cell"].get("userEnteredFormat", {}).get("textFormat", {})
-        ]
-        self.assertTrue(len(val_color_reqs) == 1)
-        self.assertEqual(val_color_reqs[0]["repeatCell"]["cell"]["userEnteredFormat"]["textFormat"]["fontSize"], 7)
+        clip_cols = {C["action_reason"], C["swing_levels"], C["cash_flow_check"], C["news_flag"], C["main_risk"]}
         clip_reqs = [
             r for r in reqs if "repeatCell" in r
-            and r["repeatCell"]["range"].get("startColumnIndex") in (news_sum_col, news_sent_col, val_col, vol_col)
+            and r["repeatCell"]["range"].get("startColumnIndex") in clip_cols
             and r["repeatCell"]["cell"].get("userEnteredFormat", {}).get("wrapStrategy") == "CLIP"
         ]
-        self.assertEqual(len(clip_reqs), 4)
+        self.assertEqual(len(clip_reqs), len(clip_cols))
         row_height_reqs = [
             r for r in reqs if "updateDimensionProperties" in r
             and r["updateDimensionProperties"]["range"].get("dimension") == "ROWS"

@@ -202,6 +202,228 @@ def compute_nifty_beta(stock_closes, nifty_closes):
 # ══════════════════════════════════════════════
 # TECHNICAL INDICATORS
 # ══════════════════════════════════════════════
+def compute_technicals_from_ohlcv(close_full, high_full=None, low_full=None, vol_full=None, nifty_history=None):
+    """
+    Pure, deterministic technical indicator calculation from OHLCV Series.
+    Used by both live fetch_technicals() and historical signal backtesting.
+    Preserves all legacy keys while adding swing-engine indicators.
+    """
+    if close_full is None or len(close_full) < 2:
+        return {}
+
+    if high_full is None or high_full.empty:
+        high_full = close_full
+    if low_full is None or low_full.empty:
+        low_full = close_full
+    if vol_full is None:
+        vol_full = pd.Series(dtype=float)
+
+    # Multi-year Indian FY price stats (Apr..Mar -> FY ending year)
+    fy_price_stats = {}
+    try:
+        if len(close_full) >= 60 and hasattr(close_full.index, "month"):
+            fy_labels = close_full.index.map(lambda d: str(d.year + 1 if d.month >= 4 else d.year))
+            for fy_yr, grp in close_full.groupby(fy_labels):
+                if len(grp) >= 60:
+                    fy_price_stats[fy_yr] = {
+                        "median": round(float(grp.median()), 2),
+                        "min": round(float(grp.min()), 2),
+                        "max": round(float(grp.max()), 2),
+                    }
+    except Exception:
+        fy_price_stats = {}
+
+    close  = close_full.tail(252)
+    high   = high_full.tail(252)
+    low    = low_full.tail(252)
+    volume = vol_full.tail(252) if not vol_full.empty else vol_full
+    if len(close) < 2:
+        return {}
+
+    delta    = close.diff()
+    gain     = delta.clip(lower=0)
+    loss     = -delta.clip(upper=0)
+    avg_gain = gain.rolling(14).mean()
+    avg_loss = loss.rolling(14).mean()
+    rs       = avg_gain / avg_loss
+    if len(close) >= 14 and not pd.isna(avg_loss.iloc[-1]):
+        if float(avg_loss.iloc[-1]) == 0:
+            rsi = 100.0 if float(avg_gain.iloc[-1]) > 0 else 50.0
+        elif not pd.isna(rs.iloc[-1]):
+            rsi = round(float(100 - (100 / (1 + rs.iloc[-1]))), 1)
+        else:
+            rsi = ""
+    else:
+        rsi = ""
+
+    sma50_series = close.rolling(50).mean() if len(close) >= 50 else None
+    sma50  = round(float(sma50_series.iloc[-1]), 2) if sma50_series is not None and not pd.isna(sma50_series.iloc[-1]) else None
+    sma50_slope_positive = None
+    if sma50_series is not None and len(close) >= 60 and not pd.isna(sma50_series.iloc[-11]):
+        sma50_slope_positive = bool(float(sma50_series.iloc[-1]) > float(sma50_series.iloc[-11]))
+
+    sma200 = round(float(close.rolling(200).mean().iloc[-1]), 2) if len(close) >= 200 else None
+    ema20  = round(float(close.ewm(span=20).mean().iloc[-1]), 2) if len(close) >= 20 else None
+    cmp    = round(float(close.iloc[-1]), 2)
+
+    vol_today = float(volume.iloc[-1]) if len(volume) >= 1 else 0.0
+    vol_avg20 = float(volume.rolling(20).mean().iloc[-1]) if len(volume) >= 20 else 0.0
+    vol_spike = round(vol_today / vol_avg20, 2) if vol_avg20 > 0 else 1.0
+
+    vol_ratio_5d_50d = None
+    if len(volume) >= 50:
+        vol_5d = float(volume.tail(5).mean())
+        vol_50d = float(volume.tail(50).mean())
+        if vol_50d > 0 and not math.isnan(vol_5d) and not math.isnan(vol_50d):
+            vol_ratio_5d_50d = round(vol_5d / vol_50d, 2)
+
+    if sma200 and sma50:
+        if   cmp > sma50 > sma200: trend = "Strong Uptrend"
+        elif cmp > sma200:          trend = "Uptrend"
+        elif cmp < sma50 < sma200: trend = "Strong Downtrend"
+        elif cmp < sma200:          trend = "Downtrend"
+        else:                       trend = "Sideways"
+    elif sma50:
+        trend = "Uptrend" if cmp > sma50 else "Downtrend"
+    else:
+        trend = "Neutral"
+
+    cross = ""
+    if sma200 and len(close) >= 200:
+        prev_sma50  = float(close.rolling(50).mean().iloc[-2])
+        prev_sma200 = float(close.rolling(200).mean().iloc[-2])
+        if sma50 > sma200 and prev_sma50 <= prev_sma200:
+            cross = "Golden Cross"
+        elif sma50 < sma200 and prev_sma50 >= prev_sma200:
+            cross = "Death Cross"
+
+    prev_close = round(float(close.iloc[-2]), 2) if len(close) >= 2 else None
+    day_chg_pct = round((cmp - prev_close) / prev_close * 100, 2) if (prev_close and prev_close > 0) else ""
+
+    return_1w = ""
+    if len(close) >= 6:
+        p5 = float(close.iloc[-6])
+        if p5 > 0:
+            return_1w = round((cmp / p5 - 1) * 100, 2)
+
+    return_1m = ""
+    if len(close) >= 22:
+        p21 = float(close.iloc[-22])
+        if p21 > 0:
+            return_1m = round((cmp / p21 - 1) * 100, 2)
+
+    return_3m = ""
+    if len(close) >= 64:
+        p63 = float(close.iloc[-64])
+        if p63 > 0:
+            return_3m = round((cmp / p63 - 1) * 100, 2)
+
+    return_6m = ""
+    if len(close) >= 127:
+        p126 = float(close.iloc[-127])
+        if p126 > 0:
+            return_6m = round((cmp / p126 - 1) * 100, 2)
+
+    return_12m = ""
+    if len(close) >= 200:
+        p_start = float(close.iloc[-252]) if len(close) >= 252 else float(close.iloc[0])
+        if p_start > 0:
+            return_12m = round((cmp / p_start - 1) * 100, 2)
+
+    high52 = round(float(high.max()), 2) if not high.empty else None
+    low52_tech = round(float(low.min()), 2) if not low.empty else None
+    pct_high = round((cmp - high52) / high52 * 100, 2) if (high52 and high52 > 0) else ""
+    pct_from_52w_high = pct_high if pct_high != "" else None
+    range_52w_pos_pct = (
+        round((cmp - low52_tech) / (high52 - low52_tech) * 100, 2)
+        if (high52 is not None and low52_tech is not None and high52 > low52_tech)
+        else None
+    )
+
+    pct_above_50dma = round((cmp - sma50) / sma50 * 100, 2) if (sma50 and sma50 > 0) else None
+    pct_above_200dma = round((cmp - sma200) / sma200 * 100, 2) if (sma200 and sma200 > 0) else None
+
+    base_tightness_pct = None
+    prev_20d_high = None
+    if len(high) >= 20 and len(low) >= 20:
+        h20 = float(high.tail(20).max())
+        l20 = float(low.tail(20).min())
+        if l20 > 0:
+            base_tightness_pct = round((h20 - l20) / l20 * 100, 2)
+    if len(high) >= 21:
+        prev_20d_high = round(float(high.iloc[-21:-1].max()), 2)
+
+    beta_nifty = compute_nifty_beta(close, nifty_history) if nifty_history is not None else None
+
+    rets_1y = close.pct_change().dropna()
+    vol_20d = round(float(rets_1y.tail(20).std() * math.sqrt(252) * 100), 1) if len(rets_1y) >= 20 else None
+    vol_60d = round(float(rets_1y.tail(60).std() * math.sqrt(252) * 100), 1) if len(rets_1y) >= 60 else None
+    vol_1y = round(float(rets_1y.std() * math.sqrt(252) * 100), 1) if len(rets_1y) >= 30 else None
+    vol_ratio = round(vol_20d / vol_1y, 2) if (vol_20d is not None and vol_1y and vol_1y > 0) else None
+
+    max_dd_1y = None
+    if len(close) >= 20:
+        roll_max = close.cummax()
+        dd_series = (close - roll_max) / roll_max * 100.0
+        max_dd_1y = round(float(dd_series.min()), 1)
+
+    atr_pct = None
+    try:
+        if len(close) >= 15 and len(high) >= 15 and len(low) >= 15:
+            prev_c = close.shift(1)
+            tr = pd.concat([
+                (high - low),
+                (high - prev_c).abs(),
+                (low - prev_c).abs()
+            ], axis=1).max(axis=1)
+            atr14 = float(tr.rolling(14).mean().iloc[-1])
+            if cmp > 0 and not pd.isna(atr14):
+                atr_pct = round(atr14 / cmp * 100.0, 2)
+    except Exception:
+        atr_pct = None
+
+    low_60d = round(float(low.tail(60).min()), 2) if len(low) >= 60 else None
+    high_60d = round(float(high.tail(60).max()), 2) if len(high) >= 60 else None
+    supp_candidates = [v for v in (sma200, sma50, low_60d, low52_tech) if v and v < cmp * 0.99]
+    res_candidates = [v for v in (sma50, sma200, high_60d, high52) if v and v > cmp * 1.01]
+    support_zone = round(max(supp_candidates), 2) if supp_candidates else low52_tech
+    resistance_zone = round(min(res_candidates), 2) if res_candidates else high52
+
+    return {
+        "rsi": rsi, "sma50": sma50 or "",
+        "sma200": sma200 or "", "ema20": ema20 or "",
+        "vol_spike": vol_spike, "trend": trend,
+        "cross": cross, "cmp_tech": cmp,
+        "high52": high52,
+        "low52_tech": low52_tech,
+        "pct_high": pct_high,
+        "pct_from_52w_high": pct_from_52w_high,
+        "range_52w_pos_pct": range_52w_pos_pct,
+        "pct_above_50dma": pct_above_50dma,
+        "pct_above_200dma": pct_above_200dma,
+        "vol_ratio_5d_50d": vol_ratio_5d_50d,
+        "base_tightness_pct": base_tightness_pct,
+        "prev_20d_high": prev_20d_high,
+        "sma50_slope_positive": sma50_slope_positive,
+        "day_chg_pct": day_chg_pct,
+        "return_1w": return_1w,
+        "return_1m": return_1m,
+        "return_3m": return_3m,
+        "return_6m": return_6m,
+        "return_12m": return_12m,
+        "beta_nifty": beta_nifty,
+        "vol_20d": vol_20d,
+        "vol_60d": vol_60d,
+        "vol_1y": vol_1y,
+        "vol_ratio": vol_ratio,
+        "max_dd_1y": max_dd_1y,
+        "atr_pct": atr_pct,
+        "support_zone": support_zone,
+        "resistance_zone": resistance_zone,
+        "fy_price_stats": fy_price_stats,
+    }
+
+
 def fetch_technicals(sym, retries=3):
     ticker = sym if (sym.endswith(".NS") or sym.endswith(".BO")) else f"{sym}.NS"
     for attempt in range(retries):
@@ -216,181 +438,12 @@ def fetch_technicals(sym, retries=3):
 
             close_full = _extract_1d_series(df, "Close")
             high_full = _extract_1d_series(df, "High")
-            if high_full.empty:
-                high_full = close_full
             low_full = _extract_1d_series(df, "Low")
-            if low_full.empty:
-                low_full = close_full
             vol_full = _extract_1d_series(df, "Volume")
-
-            # Multi-year Indian FY price stats (Apr..Mar -> FY ending year)
-            # computed from the same single 5Y download for Historical P/E range.
-            fy_price_stats = {}
-            try:
-                if len(close_full) >= 60:
-                    fy_labels = close_full.index.map(lambda d: str(d.year + 1 if d.month >= 4 else d.year))
-                    for fy_yr, grp in close_full.groupby(fy_labels):
-                        if len(grp) >= 60:
-                            fy_price_stats[fy_yr] = {
-                                "median": round(float(grp.median()), 2),
-                                "min": round(float(grp.min()), 2),
-                                "max": round(float(grp.max()), 2),
-                            }
-            except Exception:
-                fy_price_stats = {}
-
-            close  = close_full.tail(252)
-            high   = high_full.tail(252)
-            low    = low_full.tail(252)
-            volume = vol_full.tail(252) if not vol_full.empty else vol_full
-            if len(close) < 2:
-                return {}
-
-            delta    = close.diff()
-            gain     = delta.clip(lower=0)
-            loss     = -delta.clip(upper=0)
-            avg_gain = gain.rolling(14).mean()
-            avg_loss = loss.rolling(14).mean()
-            rs       = avg_gain / avg_loss
-            rsi      = round(float(100 - (100 / (1 + rs.iloc[-1]))), 1) if (len(close) >= 14 and not pd.isna(rs.iloc[-1])) else ""
-
-            sma50  = round(float(close.rolling(50).mean().iloc[-1]), 2) if len(close) >= 50 else None
-            sma200 = round(float(close.rolling(200).mean().iloc[-1]), 2) if len(close) >= 200 else None
-            ema20  = round(float(close.ewm(span=20).mean().iloc[-1]), 2) if len(close) >= 20 else None
-            cmp    = round(float(close.iloc[-1]), 2)
-
-            vol_today = float(volume.iloc[-1]) if len(volume) >= 1 else 0.0
-            vol_avg20 = float(volume.rolling(20).mean().iloc[-1]) if len(volume) >= 20 else 0.0
-            vol_spike = round(vol_today / vol_avg20, 2) if vol_avg20 > 0 else 1.0
-
-            if sma200 and sma50:
-                if   cmp > sma50 > sma200: trend = "Strong Uptrend"
-                elif cmp > sma200:          trend = "Uptrend"
-                elif cmp < sma50 < sma200: trend = "Strong Downtrend"
-                elif cmp < sma200:          trend = "Downtrend"
-                else:                       trend = "Sideways"
-            elif sma50:
-                trend = "Uptrend" if cmp > sma50 else "Downtrend"
-            else:
-                trend = "Neutral"
-
-            cross = ""
-            if sma200 and len(close) >= 200:
-                prev_sma50  = float(close.rolling(50).mean().iloc[-2])
-                prev_sma200 = float(close.rolling(200).mean().iloc[-2])
-                if sma50 > sma200 and prev_sma50 <= prev_sma200:
-                    cross = "Golden Cross"
-                elif sma50 < sma200 and prev_sma50 >= prev_sma200:
-                    cross = "Death Cross"
-
-            # Day change % (numeric float)
-            prev_close = round(float(close.iloc[-2]), 2) if len(close) >= 2 else None
-            day_chg_pct = round((cmp - prev_close) / prev_close * 100, 2) if (prev_close and prev_close > 0) else ""
-
-            # 1W Return % (numeric float, approx 5 trading sessions ago)
-            return_1w = ""
-            if len(close) >= 6:
-                p5 = float(close.iloc[-6])
-                if p5 > 0:
-                    return_1w = round((cmp / p5 - 1) * 100, 2)
-
-            # 1M Return % (numeric float, approx 21 trading sessions ago)
-            return_1m = ""
-            if len(close) >= 22:
-                p21 = float(close.iloc[-22])
-                if p21 > 0:
-                    return_1m = round((cmp / p21 - 1) * 100, 2)
-
-            # 3M Return % (numeric float, approx 63 trading sessions ago)
-            return_3m = ""
-            if len(close) >= 64:
-                p63 = float(close.iloc[-64])
-                if p63 > 0:
-                    return_3m = round((cmp / p63 - 1) * 100, 2)
-
-            # 6M Return % (numeric float, approx 126 trading sessions ago)
-            return_6m = ""
-            if len(close) >= 127:
-                p126 = float(close.iloc[-127])
-                if p126 > 0:
-                    return_6m = round((cmp / p126 - 1) * 100, 2)
-
-            # 12 Months Return % (numeric float, approx 252 trading sessions ago, or start of 1y history)
-            return_12m = ""
-            if len(close) >= 200:
-                p_start = float(close.iloc[-252]) if len(close) >= 252 else float(close.iloc[0])
-                if p_start > 0:
-                    return_12m = round((cmp / p_start - 1) * 100, 2)
-
-            # 52W High & Buy 20% Less (% from 52W high)
-            high52 = round(float(high.max()), 2) if not high.empty else None
-            low52_tech = round(float(low.min()), 2) if not low.empty else None
-            pct_high = round((cmp - high52) / high52 * 100, 2) if (high52 and high52 > 0) else ""
-
-            # Domestic Beta vs NIFTY 50
             nifty_history = get_nifty_history()
-            beta_nifty = compute_nifty_beta(close, nifty_history) if nifty_history is not None else None
-
-            # Realized volatility, drawdown & support/resistance from 1Y OHLCV
-            rets_1y = close.pct_change().dropna()
-            vol_20d = round(float(rets_1y.tail(20).std() * math.sqrt(252) * 100), 1) if len(rets_1y) >= 20 else None
-            vol_60d = round(float(rets_1y.tail(60).std() * math.sqrt(252) * 100), 1) if len(rets_1y) >= 60 else None
-            vol_1y = round(float(rets_1y.std() * math.sqrt(252) * 100), 1) if len(rets_1y) >= 30 else None
-            vol_ratio = round(vol_20d / vol_1y, 2) if (vol_20d is not None and vol_1y and vol_1y > 0) else None
-
-            max_dd_1y = None
-            if len(close) >= 20:
-                roll_max = close.cummax()
-                dd_series = (close - roll_max) / roll_max * 100.0
-                max_dd_1y = round(float(dd_series.min()), 1)
-
-            atr_pct = None
-            try:
-                if len(close) >= 15 and len(high) >= 15 and len(low) >= 15:
-                    prev_c = close.shift(1)
-                    tr = pd.concat([
-                        (high - low),
-                        (high - prev_c).abs(),
-                        (low - prev_c).abs()
-                    ], axis=1).max(axis=1)
-                    atr14 = float(tr.rolling(14).mean().iloc[-1])
-                    if cmp > 0 and not pd.isna(atr14):
-                        atr_pct = round(atr14 / cmp * 100.0, 2)
-            except Exception:
-                atr_pct = None
-
-            # Meaningful Support / Resistance from SMAs & 60D/52W swing levels
-            low_60d = round(float(low.tail(60).min()), 2) if len(low) >= 60 else None
-            high_60d = round(float(high.tail(60).max()), 2) if len(high) >= 60 else None
-            supp_candidates = [v for v in (sma200, sma50, low_60d, low52_tech) if v and v < cmp * 0.99]
-            res_candidates = [v for v in (sma50, sma200, high_60d, high52) if v and v > cmp * 1.01]
-            support_zone = round(max(supp_candidates), 2) if supp_candidates else low52_tech
-            resistance_zone = round(min(res_candidates), 2) if res_candidates else high52
-
-            return {
-                "rsi": rsi, "sma50": sma50 or "",
-                "sma200": sma200 or "", "ema20": ema20 or "",
-                "vol_spike": vol_spike, "trend": trend,
-                "cross": cross, "cmp_tech": cmp,
-                "high52": high52,
-                "pct_high": pct_high,
-                "day_chg_pct": day_chg_pct,
-                "return_1w": return_1w,
-                "return_1m": return_1m,
-                "return_3m": return_3m,
-                "return_6m": return_6m,
-                "return_12m": return_12m,
-                "beta_nifty": beta_nifty,
-                "vol_20d": vol_20d,
-                "vol_60d": vol_60d,
-                "vol_1y": vol_1y,
-                "vol_ratio": vol_ratio,
-                "max_dd_1y": max_dd_1y,
-                "atr_pct": atr_pct,
-                "support_zone": support_zone,
-                "resistance_zone": resistance_zone,
-                "fy_price_stats": fy_price_stats,
-            }
+            return compute_technicals_from_ohlcv(
+                close_full, high_full, low_full, vol_full, nifty_history=nifty_history
+            )
         except Exception as e:
             if "429" in str(e) or "Too Many" in str(e):
                 wait = (attempt + 1) * 15

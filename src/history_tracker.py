@@ -244,7 +244,7 @@ def append_history_snapshot(sh, results, portfolio_live_value, prices, health_sc
     Appends today's analytical snapshot to History and Portfolio History tabs.
     Idempotent: updates today's snapshot in-place if called multiple times on the same date.
     """
-    from github_data_builder import GITHUB_DATA_COLS
+    from legacy_sheet_schema import LEGACY_GITHUB_DATA_COLS as GITHUB_DATA_COLS
     import sheet_writer
 
     today = datetime.now().strftime("%Y-%m-%d")
@@ -552,7 +552,7 @@ def compute_todays_changes(sh, results):
     PRIOR TRADING DAY's History snapshot. Call BEFORE
     append_history_snapshot() in the same run.
     """
-    from github_data_builder import GITHUB_DATA_COLS
+    from legacy_sheet_schema import LEGACY_GITHUB_DATA_COLS as GITHUB_DATA_COLS
 
     prev_date, snapshot = _load_previous_trading_day_snapshot(sh)
     if prev_date is None:

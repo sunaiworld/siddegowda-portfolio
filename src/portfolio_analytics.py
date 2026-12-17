@@ -354,7 +354,7 @@ def compute_portfolio_health(results, holdings, fund_map, dash):
       (from compute_portfolio_dashboard() — not recomputed here)
     No new fetches, no new pass over raw data beyond what's given.
     """
-    from github_data_builder import GITHUB_DATA_COLS  # avoids circular import: github_data_builder doesn't import portfolio_analytics
+    from legacy_sheet_schema import LEGACY_GITHUB_DATA_COLS as GITHUB_DATA_COLS  # avoids circular import: legacy_sheet_schema doesn't import portfolio_analytics
 
     row_by_sym = {}
     for row in results:

@@ -26,7 +26,7 @@ import sheet_formatter
 import sheet_writer
 from sheet_formatter import *
 from sheet_writer import *
-from github_data_builder import *
+from legacy_sheet_schema import LEGACY_GITHUB_DATA_COLS
 
 
 
@@ -46,7 +46,7 @@ def write_growth_screener(sh, all_out):
     # Use GITHUB_DATA_COLS so column order changes in main never break
     # the Growth Screener. This is the same defensive pattern used in
     # write_github_data() and history_tracker.py.
-    C = GITHUB_DATA_COLS
+    C = LEGACY_GITHUB_DATA_COLS
 
     def _cell(row, key):
         idx = C.get(key)

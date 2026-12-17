@@ -248,8 +248,8 @@ class TestWriteDashboardResilience(unittest.TestCase):
 class TestWriteGrowthScreenerResilience(unittest.TestCase):
 
     def _minimal_rows(self):
-        from github_data_builder import GITHUB_DATA_COLS
-        C = GITHUB_DATA_COLS
+        from legacy_sheet_schema import LEGACY_GITHUB_DATA_COLS
+        C = LEGACY_GITHUB_DATA_COLS
         n = max(C.values()) + 1
         r = [""] * n
         r[C["symbol"]]    = "RELIANCE"

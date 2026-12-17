@@ -104,7 +104,7 @@ class TestHistoryTrackerIntegration(unittest.TestCase):
             ["2026-08-28", "INFY", "1500", "28.0", "65.0", "72", "BUY", "32", "18", "22"],
         ]
 
-        C = github_data_builder.GITHUB_DATA_COLS
+        from legacy_sheet_schema import LEGACY_GITHUB_DATA_COLS as C
         row_rel = [""] * len(C)
         row_rel[C["symbol"]] = "RELIANCE"
         row_rel[C["pe"]] = 23.5
@@ -156,7 +156,7 @@ class TestHistoryTrackerIntegration(unittest.TestCase):
             [today_str, "102000", "76"],
         ]
 
-        C = github_data_builder.GITHUB_DATA_COLS
+        from legacy_sheet_schema import LEGACY_GITHUB_DATA_COLS as C
         row_rel = [""] * len(C)
         row_rel[C["symbol"]] = "RELIANCE"
         row_rel[C["pe"]] = 24.5
@@ -256,7 +256,7 @@ class TestFutureBuyTop10OpportunityBlock(unittest.TestCase):
 
     def test_top10_selection_and_ordering(self):
         """Top 10 opportunities are correctly selected by Buying Zone priority + Total Score."""
-        C = github_data_builder.GITHUB_DATA_COLS
+        from legacy_sheet_schema import LEGACY_GITHUB_DATA_COLS as C
         rows = []
 
         zones = [
@@ -304,12 +304,13 @@ class TestFutureBuyTop10OpportunityBlock(unittest.TestCase):
         self.assertEqual(len(rows), 12)
 
     def test_write_future_buy_tab_structure(self):
-        """write_future_buy_tab constructs the Top 10 block, separator, and full table."""
+        """write_future_buy_tab constructs the legacy 46-column Future Buy table cleanly (no Top 10 block)."""
         mock_sh = MagicMock()
         mock_ws = MagicMock()
         mock_sh.worksheet.return_value = mock_ws
 
-        C = github_data_builder.GITHUB_DATA_COLS
+        from legacy_sheet_schema import LEGACY_GITHUB_DATA_COLS
+        C = LEGACY_GITHUB_DATA_COLS
         rows = []
         for i in range(15):
             r = [""] * len(C)
@@ -326,69 +327,57 @@ class TestFutureBuyTop10OpportunityBlock(unittest.TestCase):
 
             self.assertTrue(mock_update.called)
             written_data = mock_update.call_args_list[0][0][2]
-            self.assertEqual(written_data[0][0], "TOP 10 BUY OPPORTUNITIES")
-            self.assertEqual(written_data[1][0], "Rank")
-            self.assertEqual(written_data[1][1], "Symbol")
-            self.assertEqual(written_data[2][0], 1)
-            self.assertEqual(written_data[11][0], 10)
-            self.assertEqual(written_data[12][0], "")
-            self.assertEqual(written_data[14][0], "Symbol")
-            self.assertEqual(len(written_data), 1 + 1 + 10 + 1 + 1 + 1 + 15)
+            self.assertEqual(written_data[1][0], "Symbol")
+            self.assertEqual(len(written_data[1]), 46)
+            self.assertEqual(len(written_data), 2 + 15)
 
 
 class TestCondensedNewsColumns(unittest.TestCase):
-    """Tests for P2-1: Condensed News Columns in GITHUB DATA."""
+    """Tests for redesigned 45-column GITHUB DATA schema & concise News Flag."""
 
     def test_github_data_cols_contiguous_46_columns(self):
-        """GITHUB_DATA_COLS must have exactly 46 contiguous columns from 0 to 45."""
+        """GITHUB_DATA_COLS must have exactly 45 contiguous columns from 0 to 44."""
         C = github_data_builder.GITHUB_DATA_COLS
-        self.assertEqual(len(C), 46)
+        self.assertEqual(len(C), 45)
         indices = sorted(C.values())
-        self.assertEqual(indices, list(range(46)))
+        self.assertEqual(indices, list(range(45)))
 
         self.assertEqual(C["symbol"], 0)
-        self.assertEqual(C["econ_sens"], 4)
-        self.assertEqual(C["day_chg_pct"], 11)
-        self.assertEqual(C["return_1w"], 12)
-        self.assertEqual(C["return_1m"], 13)
-        self.assertEqual(C["return_3m"], 14)
-        self.assertEqual(C["return_6m"], 15)
-        self.assertEqual(C["fair_val"], 26)
-        self.assertEqual(C["dcf"], 27)
-        self.assertEqual(C["news_summary"], 32)
-        self.assertEqual(C["news_sentiment"], 33)
-        self.assertEqual(C["news_source"], 34)
-        self.assertEqual(C["weaknesses"], 36)
-        self.assertEqual(C["valuation_assessment"], 37)
-        self.assertEqual(C["volatility_assessment"], 38)
-        self.assertEqual(C["quality"], 39)
-        self.assertEqual(C["total"], 42)
-        self.assertEqual(C["action"], 45)
-        self.assertEqual(github_data_builder.GITHUB_DATA_HEADER_NAMES["dcf"], "DCF")
-        self.assertEqual(github_data_builder.GITHUB_DATA_HEADER_NAMES["valuation_assessment"], "Valuation")
-        self.assertEqual(github_data_builder.GITHUB_DATA_HEADER_NAMES["volatility_assessment"], "Volatility")
+        self.assertEqual(C["long_term_status"], 3)
+        self.assertEqual(C["swing_status"], 4)
+        self.assertEqual(C["action"], 5)
+        self.assertEqual(C["cmp"], 8)
+        self.assertEqual(C["return_1w"], 11)
+        self.assertEqual(C["rs_nifty_1m"], 15)
+        self.assertEqual(C["quality_score"], 28)
+        self.assertEqual(C["fair_value_low"], 30)
+        self.assertEqual(C["fair_value_high"], 31)
+        self.assertEqual(C["prem_disc_fv_pct"], 32)
+        self.assertEqual(C["news_flag"], 42)
+        self.assertEqual(C["day_chg_pct"], 43)
+        self.assertEqual(C["main_risk"], 44)
+        self.assertEqual(github_data_builder.GITHUB_DATA_HEADER_NAMES["long_term_status"], "Long-term Status")
+        self.assertEqual(github_data_builder.GITHUB_DATA_HEADER_NAMES["swing_status"], "Swing Status")
+        self.assertEqual(github_data_builder.GITHUB_DATA_HEADER_NAMES["news_flag"], "News Flag")
 
     def test_build_result_row_condenses_news_fields(self):
-        """build_result_row properly condenses digest+reason and sentiment+score."""
+        """build_result_row produces concise event-driven News Flag without dumping headlines."""
         news_data = {
             "digest": "Strong quarterly revenue growth",
-            "reason": "Margin expansion in core business",
+            "reason": "bullish signals: earnings beat, margin expansion",
             "sentiment": "Bullish",
             "bullish_score": 8,
-            "bearish_score": 2,
+            "bearish_score": 0,
             "source": "Economic Times"
         }
         f = {"sector": "Technology", "industry": "IT Services"}
-        tech = {"trend": "Uptrend", "rsi": 55.0, "vol_spike": 1.1, "setup": "EMA Pullback"}
-        row, archetype, total, action = github_data_builder.build_result_row(
+        tech = {"trend": "Uptrend", "rsi": 55.0, "vol_spike": 1.1}
+        row, archetype, q_sc, action = github_data_builder.build_result_row(
             "TCS", 3500.0, f, tech, 15.0, xirr_val=18.5, news_data=news_data
         )
 
         C = github_data_builder.GITHUB_DATA_COLS
-        self.assertIn("Strong quarterly revenue growth", row[C["news_summary"]])
-        self.assertIn("Margin expansion", row[C["news_summary"]])
-        self.assertEqual(row[C["news_sentiment"]], "Bullish (8/10)")
-        self.assertEqual(row[C["news_source"]], "Economic Times")
+        self.assertEqual(row[C["news_flag"]], "Bullish: earnings beat, margin expansion")
 
 
 if __name__ == "__main__":

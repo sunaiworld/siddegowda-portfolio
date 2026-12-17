@@ -184,45 +184,48 @@ class TestRevGrowthFix(unittest.TestCase):
         self.assertEqual(rg, 10.0)
 
     def test_build_result_row_preserves_zero_and_uses_na_when_unavailable(self):
-        """0.0% Rev Growth must not become blank; missing Rev Growth displays N/A."""
+        """0.0% Rev Growth must not become N/A; missing Rev Growth or Fair Value displays N/A."""
         C = github_data_builder.GITHUB_DATA_COLS
         f = {"sector": "Technology", "industry": "Software", "currency": "INR"}
         tech = {"rsi": 50.0, "trend": "Neutral"}
 
         row_zero, _, _, _ = github_data_builder.build_result_row("ZEROCO", 100.0, f, tech, 0.0)
-        self.assertEqual(row_zero[C["rev_growth"]], 0.0)
+        self.assertEqual(row_zero[C["rev_growth_3y_cagr"]], 0.0)
 
         row_na, _, _, _ = github_data_builder.build_result_row("NOGROWTH", 100.0, f, tech, None)
-        self.assertEqual(row_na[C["rev_growth"]], "N/A")
-        self.assertEqual(row_na[C["dcf"]], "N/A")
+        self.assertEqual(row_na[C["rev_growth_3y_cagr"]], "N/A")
+        self.assertEqual(row_na[C["fair_value_low"]], "N/A")
+        self.assertEqual(row_na[C["fair_value_high"]], "N/A")
 
 
 class TestColumnOrderAndWidths(unittest.TestCase):
 
     def test_column_order_dcf_and_valuation_volatility_positions(self):
         C = github_data_builder.GITHUB_DATA_COLS
-        self.assertEqual(len(C), 46)
-        self.assertEqual(sorted(C.values()), list(range(46)))
+        self.assertEqual(len(C), 45)
+        self.assertEqual(sorted(C.values()), list(range(45)))
 
-        # DCF immediately next to Fair Val
-        self.assertEqual(C["dcf"], C["fair_val"] + 1)
-        self.assertEqual(github_data_builder.GITHUB_DATA_HEADER_NAMES["dcf"], "DCF")
+        # Removed noisy / duplicate columns must be absent from GITHUB DATA
+        for removed_key in (
+            "econ_sens", "beta", "news_summary", "news_source",
+            "strengths", "volatility_assessment", "total", "buying_zone", "dcf",
+        ):
+            self.assertNotIn(removed_key, C)
 
-        # Weaknesses -> Valuation -> Volatility
-        self.assertEqual(C["valuation_assessment"], C["weaknesses"] + 1)
-        self.assertEqual(C["volatility_assessment"], C["weaknesses"] + 2)
-        self.assertEqual(github_data_builder.GITHUB_DATA_HEADER_NAMES["valuation_assessment"], "Valuation")
-        self.assertEqual(github_data_builder.GITHUB_DATA_HEADER_NAMES["volatility_assessment"], "Volatility")
+        # Fair Value range & Prem/Disc % grouped under Valuation
+        self.assertEqual(C["fair_value_high"], C["fair_value_low"] + 1)
+        self.assertEqual(C["prem_disc_fv_pct"], C["fair_value_high"] + 1)
+        self.assertEqual(github_data_builder.GITHUB_DATA_HEADER_NAMES["long_term_status"], "Long-term Status")
+        self.assertEqual(github_data_builder.GITHUB_DATA_HEADER_NAMES["swing_status"], "Swing Status")
+        self.assertEqual(github_data_builder.GITHUB_DATA_HEADER_NAMES["action"], "Action")
+
+        # Future Buy continues using legacy 46-column schema untouched
+        from legacy_sheet_schema import LEGACY_GITHUB_DATA_COLS
+        self.assertEqual(len(LEGACY_GITHUB_DATA_COLS), 46)
 
     def test_news_column_widths_reduced_and_full_data_preserved_with_clip(self):
-        W = github_data_builder.GITHUB_DATA_COL_WIDTHS
-        self.assertEqual(W["news_summary"], 65)   # ~25% of 260
-        self.assertEqual(W["news_sentiment"], 55) # 50% of 110
-
-        long_digest = "A" * 220
         news_data = {
-            "digest": long_digest,
-            "reason": "earnings beat",
+            "reason": "bullish signals: earnings beat, margin expansion",
             "sentiment": "Bullish",
             "bullish_score": 8,
             "source": "ET",
@@ -231,9 +234,7 @@ class TestColumnOrderAndWidths(unittest.TestCase):
             "TCS", 2500.0, {"sector": "Technology", "currency": "INR"}, {}, 5.0, news_data=news_data
         )
         C = github_data_builder.GITHUB_DATA_COLS
-        # Underlying text must NOT be truncated or shortened
-        self.assertIn(long_digest, row[C["news_summary"]])
-        self.assertEqual(row[C["news_sentiment"]], "Bullish (8/10)")
+        self.assertTrue(row[C["news_flag"]].startswith("Bullish:"))
 
         reqs = sheet_formatter.build_github_data_format_requests(1, [row], start_row=0, tab_name="GITHUB DATA")
         clip_cols = {
@@ -244,7 +245,7 @@ class TestColumnOrderAndWidths(unittest.TestCase):
         }
         self.assertEqual(
             clip_cols,
-            {C["news_summary"], C["news_sentiment"], C["valuation_assessment"], C["volatility_assessment"]},
+            {C["action_reason"], C["swing_levels"], C["cash_flow_check"], C["news_flag"], C["main_risk"]},
         )
 
 

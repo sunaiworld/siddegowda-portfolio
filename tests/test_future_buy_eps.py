@@ -119,7 +119,8 @@ class TestFutureBuyEPSFormatting(unittest.TestCase):
         self.assertIsNone(get_future_buy_eps_colors(25, None))
 
     def test_build_format_requests_future_buy_vs_github_data(self):
-        C = github_data_builder.GITHUB_DATA_COLS
+        from legacy_sheet_schema import LEGACY_GITHUB_DATA_COLS
+        C = LEGACY_GITHUB_DATA_COLS
         eps_col = C["eps"]
 
         # Row 1: Small Cap, EPS = 4 (In Future Buy: Red; In GITHUB DATA: Green because 4 > 0)
@@ -189,21 +190,21 @@ class TestFutureBuyEPSFormatting(unittest.TestCase):
         # Row 5 (sheet row 7): Large Cap EPS 50 -> Green
         self.assertEqual(fb_eps_colors[7], green_rgb)
 
-        # 2. Format for GITHUB DATA (or tab_name=None) — must preserve original logic
-        gh_reqs = build_github_data_format_requests(0, rows, start_row=0, tab_name="GITHUB DATA")
-        gh_eps_colors = {}
-        for req in gh_reqs:
-            if "repeatCell" in req:
-                rng = req["repeatCell"]["range"]
-                if rng.get("startColumnIndex") == eps_col and rng.get("endColumnIndex") == eps_col + 1:
-                    uef = req["repeatCell"]["cell"].get("userEnteredFormat", {})
-                    if "backgroundColor" in uef:
-                        row_idx = rng.get("startRowIndex")
-                        gh_eps_colors[row_idx] = uef["backgroundColor"]
-
-        # In GITHUB DATA, all positive EPS are Green
-        for r_idx in range(2, 8):
-            self.assertEqual(gh_eps_colors[r_idx], green_rgb)
+        # 2. Redesigned GITHUB DATA uses 45-col schema and formats EPS as INR currency (no cap-tier color)
+        C_gh = github_data_builder.GITHUB_DATA_COLS
+        gh_row = [""] * len(C_gh)
+        gh_row[C_gh["symbol"]] = "SMALL4"
+        gh_row[C_gh["mcap"]] = 2000
+        gh_row[C_gh["eps"]] = 4.0
+        gh_reqs = build_github_data_format_requests(0, [gh_row], start_row=0, tab_name="GITHUB DATA")
+        gh_eps_col = C_gh["eps"]
+        has_curr_fmt = any(
+            "repeatCell" in req
+            and req["repeatCell"]["range"].get("startColumnIndex") == gh_eps_col
+            and req["repeatCell"]["cell"].get("userEnteredFormat", {}).get("numberFormat", {}).get("type") == "CURRENCY"
+            for req in gh_reqs
+        )
+        self.assertTrue(has_curr_fmt)
 
     def test_write_future_buy_tab_e2e_formatting(self):
         """End-to-end test verifying write_future_buy_tab applies Market Cap-based EPS formatting."""
@@ -212,7 +213,8 @@ class TestFutureBuyEPSFormatting(unittest.TestCase):
         mock_ws.id = 12345
         mock_sh.worksheet.return_value = mock_ws
 
-        C = github_data_builder.GITHUB_DATA_COLS
+        from legacy_sheet_schema import LEGACY_GITHUB_DATA_COLS
+        C = LEGACY_GITHUB_DATA_COLS
         eps_col = C["eps"]
 
         # Small Cap with EPS 4 (Red), Small Cap with EPS 5 (Green)
@@ -240,9 +242,7 @@ class TestFutureBuyEPSFormatting(unittest.TestCase):
              patch("sheet_writer.batch_update_safe", side_effect=lambda sh, r: captured_reqs.extend(r)):
             future_buy_builder.write_future_buy_tab(mock_sh, rows, tab_name="Future Buy")
 
-        # In write_future_buy_tab:
-        # top10 has 2 rows (indices 2, 3), sep is 4, group_hdr is 5, col_hdr is 6,
-        # data rows start at index 7 (r1=7, r2=8)
+        # In write_future_buy_tab (Top 10 block removed): data rows start at index 2 (r1=2, r2=3)
         eps_styles = {}
         for req in captured_reqs:
             if "repeatCell" in req:
@@ -255,8 +255,8 @@ class TestFutureBuyEPSFormatting(unittest.TestCase):
         green_rgb = sheet_formatter.hex_rgb("d9ead3")
         red_rgb = sheet_formatter.hex_rgb("fde9d9")
 
-        self.assertEqual(eps_styles[7], red_rgb)
-        self.assertEqual(eps_styles[8], green_rgb)
+        self.assertEqual(eps_styles[2], red_rgb)
+        self.assertEqual(eps_styles[3], green_rgb)
 
 
 if __name__ == "__main__":
