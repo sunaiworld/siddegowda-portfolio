@@ -141,6 +141,13 @@ GITHUB_DATA_V2_ACTION_COLORS = {
     "Avoid":        ("fde9d9", "c62828"),
 }
 
+GITHUB_DATA_V2_REASON_LIGHT_COLORS = {
+    "Research Now": ("eaf5e8", "0b5e2a"),
+    "Watch":        ("fdf9e3", "7f4f00"),
+    "Ignore":       ("f5f5f5", "555555"),
+    "Avoid":        ("fef2f0", "c62828"),
+}
+
 CHANGED_TODAY_COLORS = {
     "Yes": ("fce8b2", "7f4f00"),
     "No":  ("f5f5f5", "757575"),
@@ -1208,6 +1215,9 @@ def build_github_data_format_requests(ws_id, rows, start_row=0, freeze_rows=2, f
         if action in GITHUB_DATA_V2_ACTION_COLORS:
             bg, fg = GITHUB_DATA_V2_ACTION_COLORS[action]
             reqs.append(color_cell_req(ws_id, rn, C["action"], bg, fg))
+        if action in GITHUB_DATA_V2_REASON_LIGHT_COLORS:
+            rbg, rfg = GITHUB_DATA_V2_REASON_LIGHT_COLORS[action]
+            reqs.append(color_cell_req(ws_id, rn, C["action_reason"], rbg, rfg, bold=False))
         if changed in CHANGED_TODAY_COLORS:
             bg, fg = CHANGED_TODAY_COLORS[changed]
             reqs.append(color_cell_req(ws_id, rn, C["changed_today"], bg, fg, bold=(changed == "Yes")))
@@ -1241,6 +1251,15 @@ def build_github_data_format_requests(ws_id, rows, start_row=0, freeze_rows=2, f
             else:
                 reqs.append(color_cell_req(ws_id, rn, C["pct_from_52w_high"], "fde9d9", "c62828", bold=False))
 
+        pos52 = sf(row, "range_52w_pos_pct")
+        if pos52 is not None:
+            if pos52 >= 70:
+                reqs.append(color_cell_req(ws_id, rn, C["range_52w_pos_pct"], "d9ead3", "0b8043", bold=False))
+            elif pos52 >= 40:
+                reqs.append(color_cell_req(ws_id, rn, C["range_52w_pos_pct"], "fff2cc", "7f4f00", bold=False))
+            else:
+                reqs.append(color_cell_req(ws_id, rn, C["range_52w_pos_pct"], "fde9d9", "c62828", bold=False))
+
         rsi_v = sf(row, "rsi")
         if rsi_v is not None:
             if 50 <= rsi_v <= 68:
@@ -1266,6 +1285,34 @@ def build_github_data_format_requests(ws_id, rows, start_row=0, freeze_rows=2, f
             else:
                 reqs.append(color_cell_req(ws_id, rn, C["risk_reward_ratio"], "fde9d9", "c62828", bold=False))
 
+        # Business Quality metrics
+        rev_g = sf(row, "rev_growth_3y_cagr")
+        if rev_g is not None:
+            if rev_g >= 10:
+                reqs.append(color_cell_req(ws_id, rn, C["rev_growth_3y_cagr"], "d9ead3", "0b8043", bold=False))
+            elif rev_g >= 0:
+                reqs.append(color_cell_req(ws_id, rn, C["rev_growth_3y_cagr"], "fff2cc", "7f4f00", bold=False))
+            else:
+                reqs.append(color_cell_req(ws_id, rn, C["rev_growth_3y_cagr"], "fde9d9", "c62828", bold=False))
+
+        roe_v = sf(row, "roe")
+        if roe_v is not None:
+            if roe_v >= 15:
+                reqs.append(color_cell_req(ws_id, rn, C["roe"], "d9ead3", "0b8043", bold=False))
+            elif roe_v >= 8:
+                reqs.append(color_cell_req(ws_id, rn, C["roe"], "fff2cc", "7f4f00", bold=False))
+            else:
+                reqs.append(color_cell_req(ws_id, rn, C["roe"], "fde9d9", "c62828", bold=False))
+
+        debt_v = sf(row, "debt_eq")
+        if debt_v is not None:
+            if debt_v <= 0.5:
+                reqs.append(color_cell_req(ws_id, rn, C["debt_eq"], "d9ead3", "0b8043", bold=False))
+            elif debt_v <= 1.0:
+                reqs.append(color_cell_req(ws_id, rn, C["debt_eq"], "fff2cc", "7f4f00", bold=False))
+            else:
+                reqs.append(color_cell_req(ws_id, rn, C["debt_eq"], "fde9d9", "c62828", bold=False))
+
         qs_v = sf(row, "quality_score")
         if qs_v is not None:
             if qs_v >= 70:
@@ -1274,6 +1321,30 @@ def build_github_data_format_requests(ws_id, rows, start_row=0, freeze_rows=2, f
                 reqs.append(color_cell_req(ws_id, rn, C["quality_score"], "fff2cc", "7f4f00", bold=False))
             else:
                 reqs.append(color_cell_req(ws_id, rn, C["quality_score"], "fde9d9", "c62828", bold=False))
+
+        # Valuation metrics
+        pe_v = sf(row, "pe")
+        if pe_v is not None:
+            if 0 < pe_v <= 25:
+                reqs.append(color_cell_req(ws_id, rn, C["pe"], "d9ead3", "0b8043", bold=False))
+            elif 25 < pe_v <= 40:
+                reqs.append(color_cell_req(ws_id, rn, C["pe"], "fff2cc", "7f4f00", bold=False))
+            else:
+                reqs.append(color_cell_req(ws_id, rn, C["pe"], "fde9d9", "c62828", bold=False))
+
+        cmp_v = sf(row, "cmp")
+        for fv_key in ("fair_value_low", "fair_value_high"):
+            fv_v = sf(row, fv_key)
+            if fv_v is not None:
+                if cmp_v is not None and cmp_v > 0:
+                    if fv_v >= cmp_v * 1.10:
+                        reqs.append(color_cell_req(ws_id, rn, C[fv_key], "d9ead3", "0b8043", bold=False))
+                    elif fv_v >= cmp_v * 0.90:
+                        reqs.append(color_cell_req(ws_id, rn, C[fv_key], "e8f5e9", "1b5e20", bold=False))
+                    else:
+                        reqs.append(color_cell_req(ws_id, rn, C[fv_key], "fde9d9", "c62828", bold=False))
+                else:
+                    reqs.append(color_cell_req(ws_id, rn, C[fv_key], "e8f5e9", "1b5e20", bold=False))
 
         prem_v = sf(row, "prem_disc_fv_pct")
         if prem_v is not None:
@@ -1286,15 +1357,79 @@ def build_github_data_format_requests(ws_id, rows, start_row=0, freeze_rows=2, f
             else:
                 reqs.append(color_cell_req(ws_id, rn, C["prem_disc_fv_pct"], "fde9d9", "c62828", bold=False))
 
-        if cf_txt.startswith("Healthy"):
+        # Optional Research Information metrics
+        eps_v = sf(row, "eps")
+        if eps_v is not None:
+            if eps_v > 0:
+                reqs.append(color_cell_req(ws_id, rn, C["eps"], "d9ead3", "0b8043", bold=False))
+            else:
+                reqs.append(color_cell_req(ws_id, rn, C["eps"], "fde9d9", "c62828", bold=False))
+
+        bv_v = sf(row, "bv")
+        if bv_v is not None:
+            if bv_v > 0:
+                reqs.append(color_cell_req(ws_id, rn, C["bv"], "e8f5e9", "1b5e20", bold=False))
+            else:
+                reqs.append(color_cell_req(ws_id, rn, C["bv"], "fde9d9", "c62828", bold=False))
+
+        pb_v = sf(row, "pb")
+        if pb_v is not None:
+            if pb_v <= 3:
+                reqs.append(color_cell_req(ws_id, rn, C["pb"], "d9ead3", "0b8043", bold=False))
+            elif pb_v <= 5:
+                reqs.append(color_cell_req(ws_id, rn, C["pb"], "fff2cc", "7f4f00", bold=False))
+            else:
+                reqs.append(color_cell_req(ws_id, rn, C["pb"], "fde9d9", "c62828", bold=False))
+
+        div_v = sf(row, "div_yield")
+        if div_v is not None:
+            if div_v >= 2:
+                reqs.append(color_cell_req(ws_id, rn, C["div_yield"], "d9ead3", "0b8043", bold=False))
+            elif div_v >= 1:
+                reqs.append(color_cell_req(ws_id, rn, C["div_yield"], "fff2cc", "7f4f00", bold=False))
+            else:
+                reqs.append(color_cell_req(ws_id, rn, C["div_yield"], "f5f5f5", "555555", bold=False))
+
+        roa_v = sf(row, "roa")
+        if roa_v is not None:
+            if roa_v >= 2:
+                reqs.append(color_cell_req(ws_id, rn, C["roa"], "d9ead3", "0b8043", bold=False))
+            elif roa_v >= 1:
+                reqs.append(color_cell_req(ws_id, rn, C["roa"], "fff2cc", "7f4f00", bold=False))
+            else:
+                reqs.append(color_cell_req(ws_id, rn, C["roa"], "fde9d9", "c62828", bold=False))
+
+        pat_g = sf(row, "pat_growth_cagr")
+        if pat_g is not None:
+            if pat_g >= 10:
+                reqs.append(color_cell_req(ws_id, rn, C["pat_growth_cagr"], "d9ead3", "0b8043", bold=False))
+            elif pat_g >= 0:
+                reqs.append(color_cell_req(ws_id, rn, C["pat_growth_cagr"], "fff2cc", "7f4f00", bold=False))
+            else:
+                reqs.append(color_cell_req(ws_id, rn, C["pat_growth_cagr"], "fde9d9", "c62828", bold=False))
+
+        if cf_txt.startswith(("Pass", "Healthy")):
             reqs.append(color_cell_req(ws_id, rn, C["cash_flow_check"], "d9ead3", "0b8043", bold=False))
-        elif cf_txt.startswith("Weak") or cf_txt.startswith("Negative"):
+        elif cf_txt.startswith("Watch"):
+            reqs.append(color_cell_req(ws_id, rn, C["cash_flow_check"], "fff2cc", "7f4f00", bold=False))
+        elif cf_txt.startswith(("Weak", "Negative")):
             reqs.append(color_cell_req(ws_id, rn, C["cash_flow_check"], "fde9d9", "c62828", bold=False))
+        elif cf_txt.startswith("N/A"):
+            reqs.append(color_cell_req(ws_id, rn, C["cash_flow_check"], "f1f1f1", "757575", bold=False))
 
         if "Bearish" in news_txt or "Negative" in news_txt:
             reqs.append(color_cell_req(ws_id, rn, C["news_flag"], "fde9d9", "c62828", bold=False))
         elif "Bullish" in news_txt or "Positive" in news_txt:
             reqs.append(color_cell_req(ws_id, rn, C["news_flag"], "d9ead3", "0b8043", bold=False))
+
+        risk_txt = str(row[C["main_risk"]]).strip() if len(row) > C["main_risk"] else ""
+        if risk_txt in ("", "None", "No major flag", "N/A"):
+            if risk_txt in ("None", "No major flag"):
+                reqs.append(color_cell_req(ws_id, rn, C["main_risk"], "e8f5e9", "1b5e20", bold=False))
+        elif any(k in risk_txt for k in ("PAT shrinking", "Weak cash flow", "Bearish", "Below 200DMA", "Elevated debt", "Low ROE", "Low ROA", "Rich valuation", "Overbought")):
+            reqs.append(color_cell_req(ws_id, rn, C["main_risk"], "fdf2f2", "c62828", bold=False))
+        else:
+            reqs.append(color_cell_req(ws_id, rn, C["main_risk"], "fef3c7", "92400e", bold=False))
 
         # Neutral muted styling for explicit N/A cells across key metrics
         for col_k, col_idx in C.items():

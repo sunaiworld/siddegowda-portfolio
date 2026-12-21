@@ -361,6 +361,52 @@ class TestGitHubDataRedesign(unittest.TestCase):
         filters = [r["setBasicFilter"]["filter"]["range"]["endColumnIndex"] for r in reqs if "setBasicFilter" in r]
         self.assertEqual(filters[0], 46)
 
+    def test_all_requested_columns_have_cell_colors(self):
+        C = github_data_builder.GITHUB_DATA_COLS
+        row = [""] * len(C)
+        row[C["symbol"]] = "KIMS"
+        row[C["long_term_status"]] = "Strong + Attractive"
+        row[C["swing_status"]] = "Potential Breakout"
+        row[C["action"]] = "Research Now"
+        row[C["action_reason"]] = "Strong fundamentals + Potential Breakout"
+        row[C["changed_today"]] = "Yes"
+        row[C["cmp"]] = 700.0
+        row[C["range_52w_pos_pct"]] = 82.0
+        row[C["rev_growth_3y_cagr"]] = 18.0
+        row[C["roe"]] = 20.0
+        row[C["debt_eq"]] = 0.25
+        row[C["quality_score"]] = 82
+        row[C["pe"]] = 22.0
+        row[C["fair_value_low"]] = 680.0
+        row[C["fair_value_high"]] = 820.0
+        row[C["prem_disc_fv_pct"]] = -6.67
+        row[C["mcap"]] = 28000
+        row[C["eps"]] = 32.0
+        row[C["bv"]] = 160.0
+        row[C["pb"]] = 4.38
+        row[C["div_yield"]] = 0.5
+        row[C["roa"]] = 8.5
+        row[C["pat_growth_cagr"]] = 22.0
+        row[C["cash_flow_check"]] = "Pass (FCF+)"
+        row[C["main_risk"]] = "Slow growth (+1.1% rev CAGR)"
+
+        reqs = sheet_formatter.build_github_data_format_requests(1, [row], start_row=0, tab_name="GITHUB DATA")
+        colored_cols = {
+            r["repeatCell"]["range"]["startColumnIndex"]
+            for r in reqs
+            if "repeatCell" in r
+            and r["repeatCell"]["range"].get("startRowIndex") == 2
+            and r["repeatCell"]["range"].get("endRowIndex") == 3
+            and "backgroundColor" in r["repeatCell"]["cell"].get("userEnteredFormat", {})
+        }
+        expected_cols = [
+            "action_reason", "range_52w_pos_pct", "rev_growth_3y_cagr", "roe",
+            "debt_eq", "pe", "fair_value_low", "fair_value_high", "eps", "bv",
+            "pb", "div_yield", "roa", "pat_growth_cagr", "cash_flow_check", "main_risk",
+        ]
+        for key in expected_cols:
+            self.assertIn(C[key], colored_cols, f"Expected cell color for column '{key}'")
+
 
 if __name__ == "__main__":
     unittest.main()
