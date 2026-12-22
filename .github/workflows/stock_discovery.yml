@@ -1,0 +1,87 @@
+name: NSE 500 Stock Discovery Engine
+
+# SCHEDULING:
+# Runs Monday-Friday at 13:30 UTC (19:00 IST), after NSE Bhavcopy & Delivery
+# archive (~18:00-18:30 IST) and well after Portfolio Daily Update (10:45 UTC / 16:15 IST).
+on:
+  schedule:
+    - cron: "30 13 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      max_fund_refresh:
+        description: "Max fundamental refreshes this run (-1 for full 500)"
+        required: false
+        default: "80"
+        type: string
+      run_backtest:
+        description: "Also run historical walk-forward swing backtest"
+        required: false
+        default: false
+        type: boolean
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  PYTHONPATH: .:src
+
+permissions:
+  contents: write
+
+concurrency:
+  group: stock-discovery
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4.2.2
+
+      - name: Set up Python
+        uses: actions/setup-python@v5.6.0
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Restore OHLCV & Fundamentals caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/stock_discovery/ohlcv_cache.sqlite
+            data/stock_discovery/fundamentals_cache.sqlite
+          key: stock-discovery-caches-${{ github.run_id }}
+          restore-keys: |
+            stock-discovery-caches-
+
+      - name: Run NSE 500 Stock Discovery
+        env:
+          SHEET_ID:                 ${{ secrets.SHEET_ID }}
+          GOOGLE_CREDENTIALS_JSON:  ${{ secrets.GOOGLE_CREDENTIALS_JSON }}
+          TELEGRAM_TOKEN:           ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID:         ${{ secrets.TELEGRAM_CHAT_ID }}
+          GITHUB_INPUT_MAX_REFRESH: ${{ github.event.inputs.max_fund_refresh || '80' }}
+        run: |
+          ARGS="--max-fund-refresh ${GITHUB_INPUT_MAX_REFRESH}"
+          if [ "${{ github.event.inputs.run_backtest }}" = "true" ]; then
+            ARGS="$ARGS --backtest"
+          fi
+          python scripts/run_stock_discovery.py $ARGS
+
+      - name: Commit Stock Discovery constituent & signal history
+        run: |
+          if [ -d "data/stock_discovery" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add data/stock_discovery/*.csv data/stock_discovery/*.json 2>/dev/null || true
+            if [ -n "$(git status --porcelain data/stock_discovery)" ]; then
+              git commit -m "data(discovery): update NSE 500 universe & signal history [skip ci]"
+              git push origin "HEAD:${{ github.ref_name }}"
+            else
+              echo "No Stock Discovery CSV/JSON changes to commit."
+            fi
+          fi

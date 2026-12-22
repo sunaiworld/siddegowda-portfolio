@@ -1,0 +1,47 @@
+{
+  "eval_dates_count": 27,
+  "window_start": "2025-10-28",
+  "window_end": "2026-11-18",
+  "roundtrip_cost_pct": 0.35,
+  "point_in_time_dates": 0,
+  "current_constituent_fallback_dates": 27,
+  "score_80_plus": {
+    "count": 258,
+    "avg_5d_net_pct": 0.6,
+    "avg_10d_net_pct": 0.52,
+    "avg_20d_net_pct": 0.84,
+    "median_20d_net_pct": -0.77,
+    "avg_20d_excess_n50_pct": 1.98,
+    "avg_20d_excess_n500_pct": 1.64,
+    "hit_rate_20d_pct": 44.6,
+    "false_positive_rate_pct": 31.4,
+    "avg_max_dd_20d_pct": -7.9
+  },
+  "score_65_79": {
+    "count": 1615,
+    "avg_5d_net_pct": 0.1,
+    "avg_10d_net_pct": -0.23,
+    "avg_20d_net_pct": 0.05,
+    "median_20d_net_pct": -0.68,
+    "avg_20d_excess_n50_pct": 0.93,
+    "avg_20d_excess_n500_pct": 0.72,
+    "hit_rate_20d_pct": 46.5,
+    "false_positive_rate_pct": 28.5,
+    "avg_max_dd_20d_pct": -7.11
+  },
+  "score_below_65_baseline": {
+    "count": 10866,
+    "avg_5d_net_pct": -0.19,
+    "avg_10d_net_pct": -0.02,
+    "avg_20d_net_pct": 0.11,
+    "median_20d_net_pct": -0.96,
+    "avg_20d_excess_n50_pct": -0.11,
+    "avg_20d_excess_n500_pct": -0.19,
+    "hit_rate_20d_pct": 45.2,
+    "false_positive_rate_pct": 29.9,
+    "avg_max_dd_20d_pct": -7.14
+  },
+  "false_negative_15pct_count": 811,
+  "false_negative_15pct_rate_pct": 7.5,
+  "longterm_backtest_limitation": "6M/12M historical Long-Term fundamental backtest cannot be cleanly simulated prior to Day 1 because free Yahoo Finance lacks historical point-in-time balance-sheet snapshots and NSE historical constituent archives; daily fundamentals_cache.sqlite and signal_history.csv accumulate point-in-time ground truth going forward for 6M/12M verification."
+}

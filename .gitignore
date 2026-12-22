@@ -21,3 +21,4 @@ Thumbs.db
 # Cache directories
 .cache/
 data/.cache/
+data/stock_discovery/*.sqlite
