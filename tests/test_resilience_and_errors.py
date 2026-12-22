@@ -170,11 +170,11 @@ class TestResilienceAndErrors(unittest.TestCase):
 
         self.assertTrue(any("setBasicFilter" in r for r in gh_reqs))
         self.assertTrue(any("setBasicFilter" in r for r in fb_reqs))
-        # Verify Future Buy wrote 46 cols while GITHUB DATA wrote 45 cols
+        # Verify Future Buy wrote 47 cols (incl. Row #) while GITHUB DATA wrote 46 cols (incl. Row #)
         fb_filter = [r["setBasicFilter"]["filter"]["range"]["endColumnIndex"] for r in fb_reqs if "setBasicFilter" in r][0]
         gh_filter = [r["setBasicFilter"]["filter"]["range"]["endColumnIndex"] for r in gh_reqs if "setBasicFilter" in r][0]
-        self.assertEqual(fb_filter, 46)
-        self.assertEqual(gh_filter, 45)
+        self.assertEqual(fb_filter, 47)
+        self.assertEqual(gh_filter, 46)
 
     def test_no_merge_crosses_frozen_columns(self):
         from legacy_sheet_schema import LEGACY_GITHUB_DATA_COLS

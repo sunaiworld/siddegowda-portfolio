@@ -26,28 +26,29 @@ from dcf_engine import calculate_dcf_value
 
 LEGACY_GITHUB_DATA_COLS = {
     # Identity, Risk Profile & Size
-    "symbol": 0, "sector": 1, "industry": 2, "archetype": 3,
-    "econ_sens": 4, "inv_role": 5, "mcap": 6,
+    "row_num": 0, "symbol": 1, "sector": 2, "industry": 3, "archetype": 4,
+    "econ_sens": 5, "inv_role": 6, "mcap": 7,
     # Price Position
-    "low52": 7, "cmp": 8, "high52": 9, "pct_high": 10,
+    "low52": 8, "cmp": 9, "high52": 10, "pct_high": 11,
     # Immediate Momentum & Risk
-    "day_chg_pct": 11, "return_1w": 12, "return_1m": 13, "return_3m": 14, "return_6m": 15, "trend": 16, "technical_setup": 17,
-    "rsi": 18, "vol_spike": 19, "beta": 20,
+    "day_chg_pct": 12, "return_1w": 13, "return_1m": 14, "return_3m": 15, "return_6m": 16, "trend": 17, "technical_setup": 18,
+    "rsi": 19, "vol_spike": 20, "beta": 21,
     # Valuation Metrics
-    "eps": 21, "pe": 22, "bv": 23, "pb": 24, "div": 25, "fair_val": 26, "dcf": 27,
+    "eps": 22, "pe": 23, "bv": 24, "pb": 25, "div": 26, "fair_val": 27, "dcf": 28,
     # Financial Health & Efficiency
-    "rev_growth": 28, "roe": 29, "roa": 30, "debt_eq": 31,
+    "rev_growth": 29, "roe": 30, "roa": 31, "debt_eq": 32,
     # Sentiment, Qualitative Data, Valuation & Volatility
-    "news_summary": 32, "news_sentiment": 33, "news_source": 34,
-    "strengths": 35, "weaknesses": 36,
-    "valuation_assessment": 37, "volatility_assessment": 38,
+    "news_summary": 33, "news_sentiment": 34, "news_source": 35,
+    "strengths": 36, "weaknesses": 37,
+    "valuation_assessment": 38, "volatility_assessment": 39,
     # Automated Scoring
-    "quality": 39, "valuation": 40, "timing": 41, "total": 42,
+    "quality": 40, "valuation": 41, "timing": 42, "total": 43,
     # Final Decision (MUST stay last)
-    "buying_zone": 43, "price_range": 44, "action": 45,
+    "buying_zone": 44, "price_range": 45, "action": 46,
 }
 
 LEGACY_GITHUB_DATA_HEADER_NAMES = {
+    "row_num": "Row #",
     "symbol": "Symbol", "sector": "Sector", "industry": "Industry", "archetype": "Archetype",
     "econ_sens": "Economic Sensitivity", "inv_role": "Investor Role",
     "technical_setup": "Technical Setup",
@@ -71,7 +72,7 @@ LEGACY_GITHUB_DATA_HEADER_NAMES = {
 }
 
 LEGACY_GITHUB_DATA_COL_WIDTHS = {
-    "symbol": 100, "sector": 75, "industry": 90, "archetype": 80,
+    "row_num": 42, "symbol": 100, "sector": 75, "industry": 90, "archetype": 80,
     "econ_sens": 110, "inv_role": 110,
     "technical_setup": 110,
     "low52": 60, "cmp": 65, "high52": 60,
@@ -94,7 +95,7 @@ LEGACY_GITHUB_DATA_COL_WIDTHS = {
 }
 
 LEGACY_GROUP_DEFS = [
-    ("symbol",       "mcap",                  "Group 1: Identity, Risk Profile & Size"),
+    ("row_num",      "mcap",                  "Group 1: Identity, Risk Profile & Size"),
     ("low52",        "pct_high",              "Group 2: Price Position (Where is it right now?)"),
     ("day_chg_pct",  "beta",                  "Group 3: Immediate Momentum & Risk (Short-term action)"),
     ("eps",          "dcf",                   "Group 4: Valuation (Is the price justified?)"),

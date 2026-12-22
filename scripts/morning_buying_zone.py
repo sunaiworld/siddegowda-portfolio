@@ -372,10 +372,11 @@ def main():
     symbols = []
     prev_row_map = {}
     from sheet_formatter import is_mcap_section_row
+    sym_col_idx = sheet_hdrs.index("Symbol") if "Symbol" in sheet_hdrs else C["symbol"]
     for r in data_rows:
-        if not r or not r[0].strip() or is_mcap_section_row(r):
+        if not r or len(r) <= sym_col_idx or not str(r[sym_col_idx]).strip() or is_mcap_section_row(r):
             continue
-        sym = r[0].strip().upper()
+        sym = str(r[sym_col_idx]).strip().upper()
         symbols.append(sym)
         if sheet_hdrs:
             aligned = [""] * len(C)

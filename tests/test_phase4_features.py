@@ -268,8 +268,9 @@ class TestPhase4Features(unittest.TestCase):
 
             # Top 10 Buy Opportunities block has been removed from Future Buy tab
             self.assertNotEqual(written_data[0][0], "TOP 10 BUY OPPORTUNITIES")
-            self.assertEqual(written_data[1][0], "Symbol")
-            self.assertTrue(written_data[2][0].startswith("LARGE CAP"))
+            self.assertEqual(written_data[1][0], "Row #")
+            self.assertEqual(written_data[1][1], "Symbol")
+            self.assertTrue(written_data[2][1].startswith("LARGE CAP"))
             self.assertIn("INFY", [r[C["symbol"]] for r in written_data[2:]])
 
     # --------------------------------------------------------------------------

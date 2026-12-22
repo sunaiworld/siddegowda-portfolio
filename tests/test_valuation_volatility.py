@@ -188,12 +188,12 @@ class TestVolatilityAndDecisionFramework(unittest.TestCase):
             "TESTIT", 2200.0, f, tech, 14.0, benchmark_ctx=self._indian_benchmarks()
         )
         C = github_data_builder.GITHUB_DATA_COLS
-        self.assertEqual(len(row), 45)
+        self.assertEqual(len(row), 46)
         self.assertEqual(C["fair_value_high"], C["fair_value_low"] + 1)
         self.assertEqual(C["prem_disc_fv_pct"], C["fair_value_high"] + 1)
         self.assertIn(row[C["long_term_status"]], ("Strong + Attractive", "Strong + Fair", "Strong + Expensive", "Weak", "Deteriorating"))
-        self.assertEqual(len(monthly_snapshot.GITHUB_DATA_HISTORY_HEADERS), 2 + 45)
-        self.assertEqual(len(monthly_snapshot.FUTURE_BUY_HISTORY_HEADERS), 5 + 46)
+        self.assertEqual(len(monthly_snapshot.GITHUB_DATA_HISTORY_HEADERS), 2 + 46)
+        self.assertEqual(len(monthly_snapshot.FUTURE_BUY_HISTORY_HEADERS), 5 + 47)
 
         reqs = sheet_formatter.build_github_data_format_requests(1, [row], start_row=0, tab_name="GITHUB DATA")
         clip_cols = {C["action_reason"], C["swing_levels"], C["cash_flow_check"], C["news_flag"], C["main_risk"]}

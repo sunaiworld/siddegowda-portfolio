@@ -709,48 +709,59 @@ def is_mcap_section_row(row):
     """Return True if `row` is a Market Cap section banner row inserted by writer."""
     if not row:
         return False
-    first = str(row[0] or "").strip().upper()
-    return any(first.startswith(p) for p in MCAP_SECTION_PREFIXES)
+    for cell in row[:2]:
+        txt = str(cell or "").strip().upper()
+        if any(txt.startswith(p) for p in MCAP_SECTION_PREFIXES):
+            return True
+    return False
 
 
 def _mcap_banner_colors(row):
-    first = str(row[0] or "").strip().upper() if row else ""
-    for prefix, colors in MCAP_SECTION_COLORS.items():
-        if first.startswith(prefix):
-            return colors
+    for cell in (row[:2] if row else ()):
+        txt = str(cell or "").strip().upper()
+        for prefix, colors in MCAP_SECTION_COLORS.items():
+            if txt.startswith(prefix):
+                return colors
     return ("e8eaed", "3c4043")
 
 
-def group_rows_by_mcap_tier(rows, mcap_col_idx, num_cols):
+def group_rows_by_mcap_tier(rows, mcap_col_idx, num_cols, row_num_col_idx=0, label_col_idx=1):
     """
     Groups stock rows into 3 Market Cap sections — Large Cap (>= ₹25,000 Cr),
     Mid Cap (₹5,000–24,999 Cr), and Small Cap (< ₹5,000 Cr) — inserting a section
     banner row before each tier while preserving relative order inside each tier.
     Appends an 'OTHER / ETF' section only when rows lack Market Cap / are ETFs.
-    Idempotent if `rows` already contains section banner rows.
+    Assigns sequential 1..N integers to `row[row_num_col_idx]` on every row
+    (both section banners and stocks) so sorting Row # A->Z always restores order.
     """
     if not rows:
         return []
     if any(is_mcap_section_row(r) for r in rows):
-        return list(rows)
+        out = [list(r) for r in rows]
+        if row_num_col_idx is not None:
+            for idx, r in enumerate(out, start=1):
+                if len(r) > row_num_col_idx:
+                    r[row_num_col_idx] = idx
+        return out
 
     large, mid, small, other = [], [], [], []
     for r in rows:
         raw_mcap = r[mcap_col_idx] if (mcap_col_idx is not None and len(r) > mcap_col_idx) else None
         cat = get_mcap_category(raw_mcap)
         if cat == "Large Cap":
-            large.append(r)
+            large.append(list(r))
         elif cat == "Mid Cap":
-            mid.append(r)
+            mid.append(list(r))
         elif cat == "Small Cap":
-            small.append(r)
+            small.append(list(r))
         else:
-            other.append(r)
+            other.append(list(r))
 
     def _banner(title, count):
         b = [""] * num_cols
         unit = "Stock" if count == 1 else "Stocks"
-        b[0] = f"{title} — {count} {unit}"
+        lbl_col = label_col_idx if (label_col_idx is not None and 0 <= label_col_idx < num_cols) else 0
+        b[lbl_col] = f"{title} — {count} {unit}"
         return b
 
     grouped = []
@@ -763,10 +774,15 @@ def group_rows_by_mcap_tier(rows, mcap_col_idx, num_cols):
     if other:
         grouped.append(_banner("OTHER / ETF (Market Cap N/A)", len(other)))
         grouped.extend(other)
+
+    if row_num_col_idx is not None:
+        for idx, r in enumerate(grouped, start=1):
+            if len(r) > row_num_col_idx:
+                r[row_num_col_idx] = idx
     return grouped
 
 
-def build_mcap_section_banner_reqs(ws_id, rows, data_start_idx, num_cols):
+def build_mcap_section_banner_reqs(ws_id, rows, data_start_idx, num_cols, row_num_col_idx=0):
     """Build full-width pastel banner styling and 24px row height for section rows."""
     reqs = []
     for i, row in enumerate(rows or []):
@@ -795,6 +811,25 @@ def build_mcap_section_banner_reqs(ws_id, rows, data_start_idx, num_cols):
                 "fields": "userEnteredFormat",
             }
         })
+        if row_num_col_idx is not None and 0 <= row_num_col_idx < num_cols:
+            reqs.append({
+                "repeatCell": {
+                    "range": {
+                        "sheetId": ws_id,
+                        "startRowIndex": rn,
+                        "endRowIndex": rn + 1,
+                        "startColumnIndex": row_num_col_idx,
+                        "endColumnIndex": row_num_col_idx + 1,
+                    },
+                    "cell": {
+                        "userEnteredFormat": {
+                            "horizontalAlignment": "CENTER",
+                            "numberFormat": {"type": "NUMBER", "pattern": "0"},
+                        }
+                    },
+                    "fields": "userEnteredFormat.horizontalAlignment,userEnteredFormat.numberFormat",
+                }
+            })
         reqs.append({
             "updateDimensionProperties": {
                 "range": {
@@ -882,7 +917,7 @@ def get_future_buy_eps_colors(eps_val, mcap_category):
     return ("d9ead3", "0b8043") if is_green else ("fde9d9", "c62828")
 
 
-def build_legacy_github_data_format_requests(ws_id, rows, start_row=0, freeze_rows=2, freeze_cols=1, tab_name=None):
+def build_legacy_github_data_format_requests(ws_id, rows, start_row=0, freeze_rows=2, freeze_cols=2, tab_name=None):
     """
     CANONICAL FORMATTING ENGINE FOR LEGACY 46-COLUMN TABLES (e.g. Future Buy, Watchlists).
     Preserves Future Buy formatting untouched while GITHUB DATA uses the redesigned engine.
@@ -920,6 +955,27 @@ def build_legacy_github_data_format_requests(ws_id, rows, start_row=0, freeze_ro
     reqs += get_group_header_color_reqs(ws_id, group_ranges, frozen_cols=FROZEN_COLS, row_idx=group_hdr_idx)
 
     # 3. Number formats for percentage and currency columns
+    if num_rows > 0 and "row_num" in C:
+        rn_col = C["row_num"]
+        reqs.append({
+            "repeatCell": {
+                "range": {
+                    "sheetId": ws_id,
+                    "startRowIndex": data_start_idx,
+                    "endRowIndex": data_start_idx + num_rows,
+                    "startColumnIndex": rn_col,
+                    "endColumnIndex": rn_col + 1,
+                },
+                "cell": {
+                    "userEnteredFormat": {
+                        "horizontalAlignment": "CENTER",
+                        "textFormat": {"foregroundColor": hex_rgb("555555"), "fontSize": 8},
+                        "numberFormat": {"type": "NUMBER", "pattern": "0"},
+                    }
+                },
+                "fields": "userEnteredFormat.horizontalAlignment,userEnteredFormat.textFormat,userEnteredFormat.numberFormat",
+            }
+        })
     pct_cols = [C["day_chg_pct"], C["return_1w"], C["return_1m"], C["return_3m"], C["return_6m"], C["div"], C["roe"], C["roa"], C["rev_growth"]]
     for col_idx in pct_cols:
         reqs += get_percentage_format_reqs(ws_id, data_start_idx, data_start_idx + num_rows, col_idx, col_idx + 1)
@@ -1236,7 +1292,7 @@ def build_legacy_github_data_format_requests(ws_id, rows, start_row=0, freeze_ro
     return reqs
 
 
-def build_github_data_format_requests(ws_id, rows, start_row=0, freeze_rows=2, freeze_cols=1, tab_name=None):
+def build_github_data_format_requests(ws_id, rows, start_row=0, freeze_rows=2, freeze_cols=2, tab_name=None):
     """
     Formatting engine for the redesigned GITHUB DATA worksheet.
     Delegates automatically to `build_legacy_github_data_format_requests` when
@@ -1295,10 +1351,30 @@ def build_github_data_format_requests(ws_id, rows, start_row=0, freeze_rows=2, f
                 col_i = C[key]
                 reqs += get_currency_format_reqs(ws_id, data_start_idx, data_start_idx + num_rows, col_i, col_i + 1)
 
-        for key, pat in (("mcap", "#,##0"), ("quality_score", "0")):
+        for key, pat in (("row_num", "0"), ("mcap", "#,##0"), ("quality_score", "0")):
             if key in C:
                 col_i = C[key]
                 reqs += get_number_format_reqs(ws_id, data_start_idx, data_start_idx + num_rows, col_i, col_i + 1, pattern=pat)
+        if "row_num" in C:
+            rn_col = C["row_num"]
+            reqs.append({
+                "repeatCell": {
+                    "range": {
+                        "sheetId": ws_id,
+                        "startRowIndex": data_start_idx,
+                        "endRowIndex": data_start_idx + num_rows,
+                        "startColumnIndex": rn_col,
+                        "endColumnIndex": rn_col + 1,
+                    },
+                    "cell": {
+                        "userEnteredFormat": {
+                            "horizontalAlignment": "CENTER",
+                            "textFormat": {"foregroundColor": hex_rgb("555555"), "fontSize": 8},
+                        }
+                    },
+                    "fields": "userEnteredFormat.horizontalAlignment,userEnteredFormat.textFormat",
+                }
+            })
 
         for key in ("vol_ratio_5d_50d", "rsi", "risk_reward_ratio", "debt_eq", "pe", "pb"):
             if key in C:

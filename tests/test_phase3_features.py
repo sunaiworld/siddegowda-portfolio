@@ -327,38 +327,40 @@ class TestFutureBuyTop10OpportunityBlock(unittest.TestCase):
 
             self.assertTrue(mock_update.called)
             written_data = mock_update.call_args_list[0][0][2]
-            self.assertEqual(written_data[1][0], "Symbol")
-            self.assertEqual(len(written_data[1]), 46)
-            self.assertTrue(written_data[2][0].startswith("LARGE CAP"))
+            self.assertEqual(written_data[1][0], "Row #")
+            self.assertEqual(written_data[1][1], "Symbol")
+            self.assertEqual(len(written_data[1]), 47)
+            self.assertTrue(written_data[2][1].startswith("LARGE CAP"))
             # 2 header rows + 3 Market Cap banners + 1 OTHER/ETF banner (mcap empty) + 15 stock rows
             self.assertEqual(len(written_data), 2 + 4 + 15)
 
 
 class TestCondensedNewsColumns(unittest.TestCase):
-    """Tests for redesigned 45-column GITHUB DATA schema & concise News Flag."""
+    """Tests for redesigned 46-column GITHUB DATA schema (incl. Row #) & concise News Flag."""
 
     def test_github_data_cols_contiguous_46_columns(self):
-        """GITHUB_DATA_COLS must have exactly 45 contiguous columns from 0 to 44."""
+        """GITHUB_DATA_COLS must have exactly 46 contiguous columns from 0 to 45."""
         C = github_data_builder.GITHUB_DATA_COLS
-        self.assertEqual(len(C), 45)
+        self.assertEqual(len(C), 46)
         indices = sorted(C.values())
-        self.assertEqual(indices, list(range(45)))
+        self.assertEqual(indices, list(range(46)))
 
-        self.assertEqual(C["symbol"], 0)
-        self.assertEqual(C["industry"], 3)
-        self.assertEqual(C["long_term_status"], 4)
-        self.assertEqual(C["swing_status"], 5)
-        self.assertEqual(C["action"], 6)
-        self.assertEqual(C["cmp"], 9)
-        self.assertEqual(C["return_1w"], 12)
-        self.assertEqual(C["rs_nifty_1m"], 16)
-        self.assertEqual(C["quality_score"], 29)
-        self.assertEqual(C["fair_value_low"], 31)
-        self.assertEqual(C["fair_value_high"], 32)
-        self.assertEqual(C["prem_disc_fv_pct"], 33)
-        self.assertEqual(C["news_flag"], 42)
-        self.assertEqual(C["day_chg_pct"], 43)
-        self.assertEqual(C["main_risk"], 44)
+        self.assertEqual(C["row_num"], 0)
+        self.assertEqual(C["symbol"], 1)
+        self.assertEqual(C["industry"], 4)
+        self.assertEqual(C["long_term_status"], 5)
+        self.assertEqual(C["swing_status"], 6)
+        self.assertEqual(C["action"], 7)
+        self.assertEqual(C["cmp"], 10)
+        self.assertEqual(C["return_1w"], 13)
+        self.assertEqual(C["rs_nifty_1m"], 17)
+        self.assertEqual(C["quality_score"], 30)
+        self.assertEqual(C["fair_value_low"], 32)
+        self.assertEqual(C["fair_value_high"], 33)
+        self.assertEqual(C["prem_disc_fv_pct"], 34)
+        self.assertEqual(C["news_flag"], 43)
+        self.assertEqual(C["day_chg_pct"], 44)
+        self.assertEqual(C["main_risk"], 45)
         self.assertEqual(github_data_builder.GITHUB_DATA_HEADER_NAMES["long_term_status"], "Long-term Status")
         self.assertEqual(github_data_builder.GITHUB_DATA_HEADER_NAMES["swing_status"], "Swing Status")
         self.assertEqual(github_data_builder.GITHUB_DATA_HEADER_NAMES["news_flag"], "News Flag")

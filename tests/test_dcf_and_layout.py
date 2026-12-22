@@ -202,8 +202,8 @@ class TestColumnOrderAndWidths(unittest.TestCase):
 
     def test_column_order_dcf_and_valuation_volatility_positions(self):
         C = github_data_builder.GITHUB_DATA_COLS
-        self.assertEqual(len(C), 45)
-        self.assertEqual(sorted(C.values()), list(range(45)))
+        self.assertEqual(len(C), 46)
+        self.assertEqual(sorted(C.values()), list(range(46)))
 
         # Removed noisy / duplicate columns must be absent from GITHUB DATA
         for removed_key in (
@@ -219,9 +219,9 @@ class TestColumnOrderAndWidths(unittest.TestCase):
         self.assertEqual(github_data_builder.GITHUB_DATA_HEADER_NAMES["swing_status"], "Swing Status")
         self.assertEqual(github_data_builder.GITHUB_DATA_HEADER_NAMES["action"], "Action")
 
-        # Future Buy continues using legacy 46-column schema untouched
+        # Future Buy continues using legacy 47-column schema (incl. Row #)
         from legacy_sheet_schema import LEGACY_GITHUB_DATA_COLS
-        self.assertEqual(len(LEGACY_GITHUB_DATA_COLS), 46)
+        self.assertEqual(len(LEGACY_GITHUB_DATA_COLS), 47)
 
     def test_news_column_widths_reduced_and_full_data_preserved_with_clip(self):
         news_data = {

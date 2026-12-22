@@ -166,7 +166,7 @@ def write_future_buy_tab(sh, rows, tab_name="Future Buy", sector_weights=None, p
     C = LEGACY_GITHUB_DATA_COLS
     num_cols = len(C)
 
-    FROZEN_COLS = 1
+    FROZEN_COLS = 2
     headers = [""] * num_cols
     widths  = [70] * num_cols
     for key, idx in C.items():
@@ -179,7 +179,10 @@ def write_future_buy_tab(sh, rows, tab_name="Future Buy", sector_weights=None, p
         label_col = FROZEN_COLS if (start_col < FROZEN_COLS <= end_col) else start_col
         group_row[label_col] = label
 
-    watchlist_rows = group_rows_by_mcap_tier([clean_row(r) for r in (rows or [])], C["mcap"], num_cols)
+    watchlist_rows = group_rows_by_mcap_tier(
+        [clean_row(r) for r in (rows or [])], C["mcap"], num_cols,
+        row_num_col_idx=C["row_num"], label_col_idx=C["symbol"],
+    )
 
     all_data = [group_row, headers] + watchlist_rows
 
@@ -211,7 +214,7 @@ def write_future_buy_tab(sh, rows, tab_name="Future Buy", sector_weights=None, p
 
     reqs = [{"clearBasicFilter": {"sheetId": ws.id}}]
     reqs += build_legacy_github_data_format_requests(
-        ws.id, watchlist_rows, start_row=0, freeze_rows=2, freeze_cols=1, tab_name=tab_name
+        ws.id, watchlist_rows, start_row=0, freeze_rows=2, freeze_cols=2, tab_name=tab_name
     )
 
     try:

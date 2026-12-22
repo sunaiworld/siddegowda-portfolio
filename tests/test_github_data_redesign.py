@@ -38,13 +38,16 @@ class TestGitHubDataRedesign(unittest.TestCase):
     def test_schema_columns_and_removals(self):
         C = github_data_builder.GITHUB_DATA_COLS
         H = github_data_builder.GITHUB_DATA_HEADER_NAMES
-        self.assertEqual(len(C), 45)
-        self.assertEqual(sorted(C.values()), list(range(45)))
+        self.assertEqual(len(C), 46)
+        self.assertEqual(sorted(C.values()), list(range(46)))
         self.assertEqual(len(github_data_builder.GROUP_DEFS), 7)
+        self.assertEqual(C["row_num"], 0)
+        self.assertEqual(C["symbol"], 1)
         self.assertEqual(C["industry"], C["archetype"] + 1)
 
         # Keep tight column widths comparable to Future Buy
         W = github_data_builder.GITHUB_DATA_COL_WIDTHS
+        self.assertEqual(W["row_num"], 42)
         self.assertEqual(W["symbol"], 100)
         self.assertEqual(W["pe"], 45)
         self.assertEqual(W["rsi"], 45)
@@ -331,10 +334,10 @@ class TestGitHubDataRedesign(unittest.TestCase):
 
     # 6. Strict Future Buy Isolation
     def test_future_buy_and_other_tabs_untouched(self):
-        self.assertEqual(len(legacy_sheet_schema.LEGACY_GITHUB_DATA_COLS), 46)
-        self.assertEqual(len(github_data_builder.GITHUB_DATA_COLS), 45)
-        self.assertEqual(len(monthly_snapshot.GITHUB_DATA_HISTORY_HEADERS), 2 + 45)
-        self.assertEqual(len(monthly_snapshot.FUTURE_BUY_HISTORY_HEADERS), 5 + 46)
+        self.assertEqual(len(legacy_sheet_schema.LEGACY_GITHUB_DATA_COLS), 47)
+        self.assertEqual(len(github_data_builder.GITHUB_DATA_COLS), 46)
+        self.assertEqual(len(monthly_snapshot.GITHUB_DATA_HISTORY_HEADERS), 2 + 46)
+        self.assertEqual(len(monthly_snapshot.FUTURE_BUY_HISTORY_HEADERS), 5 + 47)
 
         mock_sh = MagicMock()
         mock_ws = MagicMock()
@@ -354,12 +357,13 @@ class TestGitHubDataRedesign(unittest.TestCase):
             future_buy_builder.write_future_buy_tab(mock_sh, [fb_row], tab_name="Future Buy")
 
         written = mock_upd.call_args_list[0][0][2]
-        self.assertEqual(len(written[1]), 46)
+        self.assertEqual(len(written[1]), 47)
+        self.assertEqual(written[1][0], "Row #")
         self.assertIn("Buying Zone", written[1])
         self.assertIn("Total Score", written[1])
         reqs = mock_bat.call_args_list[-1][0][1]
         filters = [r["setBasicFilter"]["filter"]["range"]["endColumnIndex"] for r in reqs if "setBasicFilter" in r]
-        self.assertEqual(filters[0], 46)
+        self.assertEqual(filters[0], 47)
 
     def test_all_requested_columns_have_cell_colors(self):
         C = github_data_builder.GITHUB_DATA_COLS
@@ -430,8 +434,9 @@ class TestGitHubDataRedesign(unittest.TestCase):
             github_data_builder.write_github_data(mock_sh, gh_rows, tab_name="GITHUB DATA")
 
         gh_written = mock_upd_gh.call_args_list[0][0][2]
-        gh_col0 = [r[0] for r in gh_written[2:]]
-        self.assertEqual(gh_col0, [
+        self.assertEqual([r[0] for r in gh_written[2:]], [1, 2, 3, 4, 5, 6, 7])
+        gh_col1 = [r[1] for r in gh_written[2:]]
+        self.assertEqual(gh_col1, [
             "LARGE CAP (≥ ₹25,000 Cr) — 2 Stocks",
             "LARGE1",
             "LARGE2",
@@ -441,7 +446,7 @@ class TestGitHubDataRedesign(unittest.TestCase):
             "SMALL1",
         ])
 
-        # Verify Future Buy & custom watchlist tab get identical 3 Market Cap sections
+        # Verify Future Buy & custom watchlist tab get identical 3 Market Cap sections + Row #
         C_fb = legacy_sheet_schema.LEGACY_GITHUB_DATA_COLS
         fb_rows = []
         for sym, mcap in [("FB_SMALL", "₹1,500 Cr"), ("FB_MID", "₹9,000 Cr"), ("FB_LARGE", "₹50,000 Cr")]:
@@ -458,8 +463,9 @@ class TestGitHubDataRedesign(unittest.TestCase):
                  patch("sheet_writer.batch_update_safe"):
                 future_buy_builder.write_future_buy_tab(mock_sh, fb_rows, tab_name=tab)
             fb_written = mock_upd_fb.call_args_list[0][0][2]
-            fb_col0 = [r[0] for r in fb_written[2:]]
-            self.assertEqual(fb_col0, [
+            self.assertEqual([r[0] for r in fb_written[2:]], [1, 2, 3, 4, 5, 6])
+            fb_col1 = [r[1] for r in fb_written[2:]]
+            self.assertEqual(fb_col1, [
                 "LARGE CAP (≥ ₹25,000 Cr) — 1 Stock",
                 "FB_LARGE",
                 "MID CAP (₹5,000–24,999 Cr) — 1 Stock",

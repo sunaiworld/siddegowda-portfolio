@@ -40,61 +40,63 @@ log = logging.getLogger("portfolio")
 # REDESIGNED GITHUB DATA SCHEMA (45 COLUMNS, 7 GROUPS)
 # ══════════════════════════════════════════════
 GITHUB_DATA_COLS = {
-    # 1. Stock Identification (0..3)
-    "symbol": 0,
-    "sector": 1,
-    "archetype": 2,
-    "industry": 3,
-    # 2. Decision Summary (4..8)
-    "long_term_status": 4,
-    "swing_status": 5,
-    "action": 6,
-    "action_reason": 7,
-    "changed_today": 8,
-    # 3. Market Overview (9..15)
-    "cmp": 9,
-    "pct_from_52w_high": 10,
-    "range_52w_pos_pct": 11,
-    "return_1w": 12,
-    "return_1m": 13,
-    "return_3m": 14,
-    "return_6m": 15,
-    # 4. Momentum & Swing Analysis (16..25)
-    "rs_nifty_1m": 16,
-    "rs_nifty_3m": 17,
-    "rs_sector_1m": 18,
-    "pct_above_50dma": 19,
-    "pct_above_200dma": 20,
-    "vol_ratio_5d_50d": 21,
-    "rsi": 22,
-    "base_tightness_pct": 23,
-    "risk_reward_ratio": 24,
-    "swing_levels": 25,
-    # 5. Business Quality (26..29)
-    "rev_growth_3y_cagr": 26,
-    "roe": 27,
-    "debt_eq": 28,
-    "quality_score": 29,
-    # 6. Valuation (30..33)
-    "pe": 30,
-    "fair_value_low": 31,
-    "fair_value_high": 32,
-    "prem_disc_fv_pct": 33,
-    # 7. Optional Research Information (34..44)
-    "mcap": 34,
-    "eps": 35,
-    "bv": 36,
-    "pb": 37,
-    "div_yield": 38,
-    "roa": 39,
-    "pat_growth_cagr": 40,
-    "cash_flow_check": 41,
-    "news_flag": 42,
-    "day_chg_pct": 43,
-    "main_risk": 44,
+    # 1. Stock Identification (0..4)
+    "row_num": 0,
+    "symbol": 1,
+    "sector": 2,
+    "archetype": 3,
+    "industry": 4,
+    # 2. Decision Summary (5..9)
+    "long_term_status": 5,
+    "swing_status": 6,
+    "action": 7,
+    "action_reason": 8,
+    "changed_today": 9,
+    # 3. Market Overview (10..16)
+    "cmp": 10,
+    "pct_from_52w_high": 11,
+    "range_52w_pos_pct": 12,
+    "return_1w": 13,
+    "return_1m": 14,
+    "return_3m": 15,
+    "return_6m": 16,
+    # 4. Momentum & Swing Analysis (17..26)
+    "rs_nifty_1m": 17,
+    "rs_nifty_3m": 18,
+    "rs_sector_1m": 19,
+    "pct_above_50dma": 20,
+    "pct_above_200dma": 21,
+    "vol_ratio_5d_50d": 22,
+    "rsi": 23,
+    "base_tightness_pct": 24,
+    "risk_reward_ratio": 25,
+    "swing_levels": 26,
+    # 5. Business Quality (27..30)
+    "rev_growth_3y_cagr": 27,
+    "roe": 28,
+    "debt_eq": 29,
+    "quality_score": 30,
+    # 6. Valuation (31..34)
+    "pe": 31,
+    "fair_value_low": 32,
+    "fair_value_high": 33,
+    "prem_disc_fv_pct": 34,
+    # 7. Optional Research Information (35..45)
+    "mcap": 35,
+    "eps": 36,
+    "bv": 37,
+    "pb": 38,
+    "div_yield": 39,
+    "roa": 40,
+    "pat_growth_cagr": 41,
+    "cash_flow_check": 42,
+    "news_flag": 43,
+    "day_chg_pct": 44,
+    "main_risk": 45,
 }
 
 GITHUB_DATA_HEADER_NAMES = {
+    "row_num": "Row #",
     "symbol": "Symbol",
     "sector": "Sector",
     "archetype": "Archetype",
@@ -143,6 +145,7 @@ GITHUB_DATA_HEADER_NAMES = {
 }
 
 GITHUB_DATA_COL_WIDTHS = {
+    "row_num": 42,
     "symbol": 100,
     "sector": 75,
     "archetype": 85,
@@ -191,7 +194,7 @@ GITHUB_DATA_COL_WIDTHS = {
 }
 
 GROUP_DEFS = [
-    ("symbol",             "industry",         "1. STOCK IDENTIFICATION"),
+    ("row_num",            "industry",         "1. STOCK IDENTIFICATION"),
     ("long_term_status",   "changed_today",    "2. DECISION SUMMARY"),
     ("cmp",                "return_6m",        "3. MARKET OVERVIEW"),
     ("rs_nifty_1m",        "swing_levels",     "4. MOMENTUM & SWING ANALYSIS"),
@@ -416,14 +419,17 @@ def write_github_data(sh, rows, tab_name="GITHUB DATA"):
     for key, idx in C.items():
         headers[idx] = GITHUB_DATA_HEADER_NAMES.get(key, key)
 
-    FROZEN_COLS = 1
+    FROZEN_COLS = 2
     group_ranges = [(C[sk], C[ek], label) for sk, ek, label in GROUP_DEFS]
     group_row = [""] * num_cols
     for start_col, end_col, label in group_ranges:
         label_col = FROZEN_COLS if (start_col < FROZEN_COLS <= end_col) else start_col
         group_row[label_col] = label
 
-    display_rows = group_rows_by_mcap_tier([clean_row(r) for r in (rows or [])], C["mcap"], num_cols)
+    display_rows = group_rows_by_mcap_tier(
+        [clean_row(r) for r in (rows or [])], C["mcap"], num_cols,
+        row_num_col_idx=C["row_num"], label_col_idx=C["symbol"],
+    )
     all_data = [group_row, headers] + display_rows
 
     try:
@@ -451,7 +457,7 @@ def write_github_data(sh, rows, tab_name="GITHUB DATA"):
 
     clear_filter_req = {"clearBasicFilter": {"sheetId": ws.id}}
     reqs = [clear_filter_req] + build_github_data_format_requests(
-        ws.id, display_rows, start_row=0, freeze_rows=2, freeze_cols=1, tab_name=tab_name
+        ws.id, display_rows, start_row=0, freeze_rows=2, freeze_cols=2, tab_name=tab_name
     )
 
     try:
