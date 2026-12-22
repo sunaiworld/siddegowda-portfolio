@@ -407,6 +407,72 @@ class TestGitHubDataRedesign(unittest.TestCase):
         for key in expected_cols:
             self.assertIn(C[key], colored_cols, f"Expected cell color for column '{key}'")
 
+    def test_three_market_cap_sections_in_github_data_and_future_tabs(self):
+        C_gh = github_data_builder.GITHUB_DATA_COLS
+        gh_rows = []
+        for sym, mcap in [("SMALL1", 1200), ("LARGE1", 80000), ("MID1", 12000), ("LARGE2", 30000)]:
+            r = [""] * len(C_gh)
+            r[C_gh["symbol"]] = sym
+            r[C_gh["mcap"]] = mcap
+            r[C_gh["long_term_status"]] = "Strong + Fair"
+            r[C_gh["swing_status"]] = "Consolidation"
+            r[C_gh["action"]] = "Watch"
+            gh_rows.append(r)
+
+        mock_sh = MagicMock()
+        mock_ws = MagicMock()
+        mock_ws.id = 77
+        mock_sh.worksheet.return_value = mock_ws
+
+        with patch("sheet_writer.clear_sheet_safe"), \
+             patch("sheet_writer.update_sheet_safe") as mock_upd_gh, \
+             patch("sheet_writer.batch_update_safe") as mock_bat_gh:
+            github_data_builder.write_github_data(mock_sh, gh_rows, tab_name="GITHUB DATA")
+
+        gh_written = mock_upd_gh.call_args_list[0][0][2]
+        gh_col0 = [r[0] for r in gh_written[2:]]
+        self.assertEqual(gh_col0, [
+            "LARGE CAP (≥ ₹25,000 Cr) — 2 Stocks",
+            "LARGE1",
+            "LARGE2",
+            "MID CAP (₹5,000–24,999 Cr) — 1 Stock",
+            "MID1",
+            "SMALL CAP (< ₹5,000 Cr) — 1 Stock",
+            "SMALL1",
+        ])
+
+        # Verify Future Buy & custom watchlist tab get identical 3 Market Cap sections
+        C_fb = legacy_sheet_schema.LEGACY_GITHUB_DATA_COLS
+        fb_rows = []
+        for sym, mcap in [("FB_SMALL", "₹1,500 Cr"), ("FB_MID", "₹9,000 Cr"), ("FB_LARGE", "₹50,000 Cr")]:
+            r = [""] * len(C_fb)
+            r[C_fb["symbol"]] = sym
+            r[C_fb["mcap"]] = mcap
+            r[C_fb["buying_zone"]] = "🟢 ACCUMULATE"
+            r[C_fb["action"]] = "BUY"
+            fb_rows.append(r)
+
+        for tab in ("Future Buy", "Watchlist"):
+            with patch("sheet_writer.clear_sheet_safe"), \
+                 patch("sheet_writer.update_sheet_safe") as mock_upd_fb, \
+                 patch("sheet_writer.batch_update_safe"):
+                future_buy_builder.write_future_buy_tab(mock_sh, fb_rows, tab_name=tab)
+            fb_written = mock_upd_fb.call_args_list[0][0][2]
+            fb_col0 = [r[0] for r in fb_written[2:]]
+            self.assertEqual(fb_col0, [
+                "LARGE CAP (≥ ₹25,000 Cr) — 1 Stock",
+                "FB_LARGE",
+                "MID CAP (₹5,000–24,999 Cr) — 1 Stock",
+                "FB_MID",
+                "SMALL CAP (< ₹5,000 Cr) — 1 Stock",
+                "FB_SMALL",
+            ])
+
+        # Verify section banner rows are skipped when seeding signals from sheet
+        mock_ws.get_all_values.return_value = gh_written
+        seeded = github_data_signals.seed_prev_signals_from_sheet(mock_sh, tab_name="GITHUB DATA")
+        self.assertEqual(set(seeded.keys()), {"LARGE1", "LARGE2", "MID1", "SMALL1"})
+
 
 if __name__ == "__main__":
     unittest.main()

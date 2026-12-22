@@ -690,6 +690,126 @@ def get_not_gt_5pct_gradient_rules(ws_id, start_row, end_row, col_idx):
     ]
 
 
+MCAP_SECTION_PREFIXES = (
+    "LARGE CAP",
+    "MID CAP",
+    "SMALL CAP",
+    "OTHER / ETF",
+)
+
+MCAP_SECTION_COLORS = {
+    "LARGE CAP":   ("b7e1cd", "0b532b"),
+    "MID CAP":     ("c9daf8", "114488"),
+    "SMALL CAP":   ("f4cccc", "990000"),
+    "OTHER / ETF": ("e8eaed", "3c4043"),
+}
+
+
+def is_mcap_section_row(row):
+    """Return True if `row` is a Market Cap section banner row inserted by writer."""
+    if not row:
+        return False
+    first = str(row[0] or "").strip().upper()
+    return any(first.startswith(p) for p in MCAP_SECTION_PREFIXES)
+
+
+def _mcap_banner_colors(row):
+    first = str(row[0] or "").strip().upper() if row else ""
+    for prefix, colors in MCAP_SECTION_COLORS.items():
+        if first.startswith(prefix):
+            return colors
+    return ("e8eaed", "3c4043")
+
+
+def group_rows_by_mcap_tier(rows, mcap_col_idx, num_cols):
+    """
+    Groups stock rows into 3 Market Cap sections — Large Cap (>= ₹25,000 Cr),
+    Mid Cap (₹5,000–24,999 Cr), and Small Cap (< ₹5,000 Cr) — inserting a section
+    banner row before each tier while preserving relative order inside each tier.
+    Appends an 'OTHER / ETF' section only when rows lack Market Cap / are ETFs.
+    Idempotent if `rows` already contains section banner rows.
+    """
+    if not rows:
+        return []
+    if any(is_mcap_section_row(r) for r in rows):
+        return list(rows)
+
+    large, mid, small, other = [], [], [], []
+    for r in rows:
+        raw_mcap = r[mcap_col_idx] if (mcap_col_idx is not None and len(r) > mcap_col_idx) else None
+        cat = get_mcap_category(raw_mcap)
+        if cat == "Large Cap":
+            large.append(r)
+        elif cat == "Mid Cap":
+            mid.append(r)
+        elif cat == "Small Cap":
+            small.append(r)
+        else:
+            other.append(r)
+
+    def _banner(title, count):
+        b = [""] * num_cols
+        unit = "Stock" if count == 1 else "Stocks"
+        b[0] = f"{title} — {count} {unit}"
+        return b
+
+    grouped = []
+    grouped.append(_banner("LARGE CAP (≥ ₹25,000 Cr)", len(large)))
+    grouped.extend(large)
+    grouped.append(_banner("MID CAP (₹5,000–24,999 Cr)", len(mid)))
+    grouped.extend(mid)
+    grouped.append(_banner("SMALL CAP (< ₹5,000 Cr)", len(small)))
+    grouped.extend(small)
+    if other:
+        grouped.append(_banner("OTHER / ETF (Market Cap N/A)", len(other)))
+        grouped.extend(other)
+    return grouped
+
+
+def build_mcap_section_banner_reqs(ws_id, rows, data_start_idx, num_cols):
+    """Build full-width pastel banner styling and 24px row height for section rows."""
+    reqs = []
+    for i, row in enumerate(rows or []):
+        if not is_mcap_section_row(row):
+            continue
+        rn = data_start_idx + i
+        bg, fg = _mcap_banner_colors(row)
+        reqs.append({
+            "repeatCell": {
+                "range": {
+                    "sheetId": ws_id,
+                    "startRowIndex": rn,
+                    "endRowIndex": rn + 1,
+                    "startColumnIndex": 0,
+                    "endColumnIndex": num_cols,
+                },
+                "cell": {
+                    "userEnteredFormat": {
+                        "backgroundColor": hex_rgb(bg),
+                        "textFormat": {"foregroundColor": hex_rgb(fg), "bold": True, "fontSize": 9},
+                        "horizontalAlignment": "LEFT",
+                        "verticalAlignment": "MIDDLE",
+                        "wrapStrategy": "OVERFLOW_CELL",
+                    }
+                },
+                "fields": "userEnteredFormat",
+            }
+        })
+        reqs.append({
+            "updateDimensionProperties": {
+                "range": {
+                    "sheetId": ws_id,
+                    "dimension": "ROWS",
+                    "startIndex": rn,
+                    "endIndex": rn + 1,
+                },
+                "properties": {"pixelSize": 24},
+                "fields": "pixelSize",
+            }
+        })
+    return reqs
+
+
 def get_mcap_category(mcap_val):
     """
     Classifies a company's market cap into 'Large Cap', 'Mid Cap', or 'Small Cap'.
@@ -819,6 +939,8 @@ def build_legacy_github_data_format_requests(ws_id, rows, start_row=0, freeze_ro
 
     # 4. Cell-level colorings for every row
     for i, row in enumerate(rows):
+        if is_mcap_section_row(row):
+            continue
         rn = data_start_idx + i
 
         action    = str(row[C["action"]]).strip() if len(row) > C["action"] else ""
@@ -1094,6 +1216,7 @@ def build_legacy_github_data_format_requests(ws_id, rows, start_row=0, freeze_ro
                 "fields": "pixelSize",
             }
         })
+        reqs += build_mcap_section_banner_reqs(ws_id, rows, data_start_idx, num_cols)
 
     # 5. Default filter
     reqs.append({
@@ -1198,6 +1321,8 @@ def build_github_data_format_requests(ws_id, rows, start_row=0, freeze_rows=2, f
             return None
 
     for i, row in enumerate(rows):
+        if is_mcap_section_row(row):
+            continue
         rn = data_start_idx + i
         lt_status = str(row[C["long_term_status"]]).strip() if len(row) > C["long_term_status"] else ""
         swing_status = str(row[C["swing_status"]]).strip() if len(row) > C["swing_status"] else ""
@@ -1468,6 +1593,7 @@ def build_github_data_format_requests(ws_id, rows, start_row=0, freeze_rows=2, f
                 "fields": "pixelSize",
             }
         })
+        reqs += build_mcap_section_banner_reqs(ws_id, rows, data_start_idx, num_cols)
 
     reqs.append({
         "setBasicFilter": {

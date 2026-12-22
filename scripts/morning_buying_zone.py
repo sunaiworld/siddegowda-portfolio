@@ -371,8 +371,9 @@ def main():
     data_rows = all_vals[2:]
     symbols = []
     prev_row_map = {}
+    from sheet_formatter import is_mcap_section_row
     for r in data_rows:
-        if not r or not r[0].strip():
+        if not r or not r[0].strip() or is_mcap_section_row(r):
             continue
         sym = r[0].strip().upper()
         symbols.append(sym)

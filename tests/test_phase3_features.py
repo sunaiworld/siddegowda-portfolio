@@ -329,7 +329,9 @@ class TestFutureBuyTop10OpportunityBlock(unittest.TestCase):
             written_data = mock_update.call_args_list[0][0][2]
             self.assertEqual(written_data[1][0], "Symbol")
             self.assertEqual(len(written_data[1]), 46)
-            self.assertEqual(len(written_data), 2 + 15)
+            self.assertTrue(written_data[2][0].startswith("LARGE CAP"))
+            # 2 header rows + 3 Market Cap banners + 1 OTHER/ETF banner (mcap empty) + 15 stock rows
+            self.assertEqual(len(written_data), 2 + 4 + 15)
 
 
 class TestCondensedNewsColumns(unittest.TestCase):

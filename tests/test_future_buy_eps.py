@@ -242,7 +242,8 @@ class TestFutureBuyEPSFormatting(unittest.TestCase):
              patch("sheet_writer.batch_update_safe", side_effect=lambda sh, r: captured_reqs.extend(r)):
             future_buy_builder.write_future_buy_tab(mock_sh, rows, tab_name="Future Buy")
 
-        # In write_future_buy_tab (Top 10 block removed): data rows start at index 2 (r1=2, r2=3)
+        # In write_future_buy_tab with 3 Market Cap section rows (no Other/ETF since both have Small Cap mcap):
+        # row 2=LARGE CAP banner, row 3=MID CAP banner, row 4=SMALL CAP banner, row 5=r1(S_RED), row 6=r2(S_GRN)
         eps_styles = {}
         for req in captured_reqs:
             if "repeatCell" in req:
@@ -255,8 +256,8 @@ class TestFutureBuyEPSFormatting(unittest.TestCase):
         green_rgb = sheet_formatter.hex_rgb("d9ead3")
         red_rgb = sheet_formatter.hex_rgb("fde9d9")
 
-        self.assertEqual(eps_styles[2], red_rgb)
-        self.assertEqual(eps_styles[3], green_rgb)
+        self.assertEqual(eps_styles[5], red_rgb)
+        self.assertEqual(eps_styles[6], green_rgb)
 
 
 if __name__ == "__main__":

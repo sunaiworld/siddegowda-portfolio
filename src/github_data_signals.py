@@ -100,9 +100,10 @@ def seed_prev_signals_from_sheet(sh, tab_name="GITHUB DATA"):
         if lt_i is None and sw_i is None and act_i is None:
             return {}
 
+        from sheet_formatter import is_mcap_section_row
         prev = {}
         for row in all_vals[2:]:
-            if len(row) <= sym_i:
+            if len(row) <= sym_i or is_mcap_section_row(row):
                 continue
             sym = str(row[sym_i]).strip().upper()
             if not sym:

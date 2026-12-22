@@ -1104,7 +1104,10 @@ def write_portfolio(
             from github_data_builder import GITHUB_DATA_COLS
             s_idx = hdr.index("Symbol") if "Symbol" in hdr else GITHUB_DATA_COLS["symbol"]
             m_idx = hdr.index("Mkt Cap Cr") if "Mkt Cap Cr" in hdr else GITHUB_DATA_COLS["mcap"]
+            from sheet_formatter import is_mcap_section_row
             for g_row in gd_rows[2:]:
+                if is_mcap_section_row(g_row):
+                    continue
                 if len(g_row) > max(s_idx, m_idx):
                     s_name = g_row[s_idx].strip().upper()
                     m_val = g_row[m_idx].strip()

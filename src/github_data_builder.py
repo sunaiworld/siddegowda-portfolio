@@ -13,7 +13,7 @@ import logging
 import math
 
 import sheet_writer
-from sheet_formatter import clear_all_formatting_reqs, build_github_data_format_requests
+from sheet_formatter import clear_all_formatting_reqs, build_github_data_format_requests, group_rows_by_mcap_tier
 from score_engine import get_archetype
 from github_data_engines import (
     safe_float,
@@ -423,9 +423,8 @@ def write_github_data(sh, rows, tab_name="GITHUB DATA"):
         label_col = FROZEN_COLS if (start_col < FROZEN_COLS <= end_col) else start_col
         group_row[label_col] = label
 
-    all_data = [group_row, headers]
-    if rows:
-        all_data.extend([clean_row(r) for r in rows])
+    display_rows = group_rows_by_mcap_tier([clean_row(r) for r in (rows or [])], C["mcap"], num_cols)
+    all_data = [group_row, headers] + display_rows
 
     try:
         ws = sh.worksheet(tab_name)
@@ -452,7 +451,7 @@ def write_github_data(sh, rows, tab_name="GITHUB DATA"):
 
     clear_filter_req = {"clearBasicFilter": {"sheetId": ws.id}}
     reqs = [clear_filter_req] + build_github_data_format_requests(
-        ws.id, rows, start_row=0, freeze_rows=2, freeze_cols=1, tab_name=tab_name
+        ws.id, display_rows, start_row=0, freeze_rows=2, freeze_cols=1, tab_name=tab_name
     )
 
     try:

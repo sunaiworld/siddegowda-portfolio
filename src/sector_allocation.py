@@ -273,8 +273,9 @@ def enrich_fund_map_from_sheet(sh, fund_map: Optional[dict] = None) -> dict:
                 rev_idx = _col("Rev Growth%")
                 beta_idx = _col("Beta")
                 mcap_idx = _col("Mkt Cap Cr")
+                from sheet_formatter import is_mcap_section_row
                 for row in gd_rows[2:]:
-                    if not isinstance(row, (list, tuple)) or len(row) <= max(s_idx, sec_idx):
+                    if not isinstance(row, (list, tuple)) or len(row) <= max(s_idx, sec_idx) or is_mcap_section_row(row):
                         continue
                     sym = str(row[s_idx]).strip().upper()
                     if not sym:
