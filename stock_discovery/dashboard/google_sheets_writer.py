@@ -1,10 +1,9 @@
 """
-Writes and formats the 5 independent Stock Discovery tabs in Google Sheets:
+Writes and formats the 4 independent Stock Discovery tabs in Google Sheets:
   1. Stock Dashboard
   2. Swing Scanner
   3. Long Term Scanner
-  4. Stock Research
-  5. Signal History
+  4. Signal History
 
 Strictly NEVER reads, clears, or writes any existing portfolio tabs
 (Portfolio, GITHUB DATA, Future Buy, Dashboard, Mutual Funds, Dividends, etc.).
@@ -15,7 +14,7 @@ import math
 
 import sheet_formatter
 import sheet_writer
-from stock_discovery.config import DISCOVERY_TABS, MAX_DASHBOARD_ROWS, MAX_RESEARCH_ROWS
+from stock_discovery.config import DISCOVERY_TABS, MAX_DASHBOARD_ROWS
 from stock_discovery.dashboard import sheet_colors
 
 log = logging.getLogger("stock_discovery")
@@ -386,67 +385,8 @@ def write_longterm_scanner(sh, lt_results):
     return _write_tab(sh, "Long Term Scanner", rows, widths, freeze_rows=1, freeze_cols=2, extra_reqs=_style, full_color_grid=True)
 
 
-def write_stock_research(sh, swing_results, lt_results, events_by_sym):
-    """Tab 4: Stock Research — integrated deep-dive on top shortlisted NSE 500 stocks (all 30 cols colored)."""
-    sw_map = {r["symbol"]: r for r in swing_results}
-    lt_map = {r["symbol"]: r for r in lt_results}
-
-    combined_syms = []
-    seen = set()
-    for r in swing_results[:45]:
-        if r["symbol"] not in seen:
-            combined_syms.append(r["symbol"])
-            seen.add(r["symbol"])
-    for r in lt_results[:45]:
-        if r["symbol"] not in seen and (r.get("longterm_score") or 0) > 0:
-            combined_syms.append(r["symbol"])
-            seen.add(r["symbol"])
-    combined_syms = combined_syms[:MAX_RESEARCH_ROWS]
-
-    headers = [
-        "Symbol", "Company", "Industry", "Mkt Cap Cr", "CMP",
-        "Swing Score", "Swing Setup", "LT Score", "LT Classification",
-        "RS vs N500 (3M)", "Delivery %", "Entry Zone", "Stop-Loss", "Target", "R:R",
-        "Rev 3Y %", "PAT 3Y %", "ROCE %", "ROE %", "Debt/Eq", "CFO/PAT",
-        "PE", "Peer PE", "Fair Value", "Upside %", "Valuation",
-        "Recent Events & Warnings", "Reporting Period", "Price Conf", "Fund Conf",
-    ]
-    rows = [headers]
-    for sym in combined_syms:
-        sw = sw_map.get(sym, {})
-        lt = lt_map.get(sym, {})
-        evs = events_by_sym.get(sym, [])
-        ev_str = " | ".join(f"[{e['status']}] {e['event_type']}: {e['summary']}" for e in evs[:2]) if evs else "None"
-        rows.append([
-            sym, lt.get("company") or sw.get("company", ""), lt.get("nse_industry") or sw.get("nse_industry", ""),
-            lt.get("mcap_cr"), sw.get("cmp") or lt.get("cmp"),
-            sw.get("swing_score"), sw.get("classification", "N/A"),
-            lt.get("longterm_score_display"), lt.get("classification", "N/A"),
-            sw.get("rs_nifty500_3m"), sw.get("deliv_pct"), sw.get("entry_zone"), sw.get("stop_loss"), sw.get("target"), sw.get("rr_ratio"),
-            lt.get("rev_cagr_3y"), lt.get("pat_cagr_3y"), lt.get("roce_3y_avg"), lt.get("roe_3y_avg"), lt.get("debt_eq"), lt.get("cfo_pat_ratio"),
-            lt.get("pe"), lt.get("peer_pe"), lt.get("fair_value"), lt.get("upside_pct"), lt.get("valuation_verdict", "N/A"),
-            ev_str, lt.get("reporting_period", "N/A"), sw.get("price_confidence", "N/A"), lt.get("fundamental_confidence", "N/A"),
-        ])
-
-    widths = [100, 150, 120, 75, 65, 65, 130, 65, 140, 75, 65, 120, 65, 65, 55, 60, 60, 60, 60, 55, 60, 50, 55, 70, 65, 85, 220, 90, 70, 70]
-
-    def _style(ws_id, padded):
-        reqs = _common_table_reqs(
-            ws_id, len(padded), len(headers),
-            curr_cols=(4, 12, 13, 23),
-            pct_cols=(9, 10, 15, 16, 17, 18, 24),
-            num_pats=((3, "#,##0"), (5, "0.0"), (7, "0.0"), (14, "0.00"), (19, "0.00"), (20, "0.00"), (21, "0.0"), (22, "0.0")),
-            clip_cols=(1, 2, 11, 26),
-        )
-        style_rows = sheet_colors.style_stock_research_rows(padded[1:])
-        reqs += sheet_colors.build_update_cells_reqs(ws_id, 1, style_rows)
-        return reqs
-
-    return _write_tab(sh, "Stock Research", rows, widths, freeze_rows=1, freeze_cols=1, extra_reqs=_style, full_color_grid=True)
-
-
 def write_signal_history(sh, signal_records):
-    """Tab 5: Signal History — append-only log with 5/10/20/30/60/90D outcomes (all 16 cols colored)."""
+    """Tab 4: Signal History — append-only log with 5/10/20/30/60/90D outcomes (all 16 cols colored)."""
     from stock_discovery.history.signal_tracking import SIGNAL_FIELDS
 
     rows = [SIGNAL_FIELDS]
@@ -472,10 +412,15 @@ def write_signal_history(sh, signal_records):
 def write_all_discovery_tabs(
     sh, trading_date, regime_info, swing_results, lt_results, improving, events_by_sym, events_high, signal_records, meta_stats
 ):
-    """Writes all 5 Stock Discovery tabs and leaves every existing portfolio tab untouched."""
+    """Writes the 4 Stock Discovery tabs (removing deprecated Stock Research if present) without touching portfolio tabs."""
     mcap_by_sym = {r["symbol"]: r.get("mcap_cr") for r in (lt_results or [])}
     write_stock_dashboard(sh, trading_date, regime_info, swing_results, lt_results, improving, events_high, meta_stats)
     write_swing_scanner(sh, swing_results, mcap_by_sym=mcap_by_sym)
     write_longterm_scanner(sh, lt_results)
-    write_stock_research(sh, swing_results, lt_results, events_by_sym)
     write_signal_history(sh, signal_records)
+    try:
+        ws_old = sh.worksheet("Stock Research")
+        sh.del_worksheet(ws_old)
+        log.info("[sheets] Removed deprecated 'Stock Research' tab")
+    except Exception:
+        pass

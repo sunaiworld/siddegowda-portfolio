@@ -1,14 +1,13 @@
 """
-Cell-level color rules & compact `updateCells` batch builder for all 5 Stock Discovery tabs:
+Cell-level color rules & compact `updateCells` batch builder for the 4 Stock Discovery tabs:
   1. Stock Dashboard
   2. Swing Scanner
   3. Long Term Scanner
-  4. Stock Research
-  5. Signal History
+  4. Signal History
 
 Uses the exact same soft-pastel palette as GITHUB DATA (bright/soft greens, amber, soft red,
 blue, purple, and muted grey for N/A) and emits `updateCells` chunks of 50 rows so all
-~500 NSE stocks x 35 columns color in < 3 API chunks instead of 17,000+ repeatCell calls.
+~500 NSE stocks x 36 columns color in < 3 API chunks instead of 17,000+ repeatCell calls.
 """
 
 import sheet_formatter
@@ -431,53 +430,6 @@ def style_longterm_scanner_rows(data_rows):
             _tier_high_good(row[32], 25.0, 15.0, 5.0),                                # 32 Inst %
             (NA_STYLE if _is_na(row[33]) else INFO_SLATE),                            # 33 Reporting Period
             _tier_high_good(row[34], 85.0, 65.0, 45.0),                               # 34 Fund Coverage %
-        ]
-        styled.append(styles)
-    return styled
-
-
-def style_stock_research_rows(data_rows):
-    """Build `(bg, fg, bold)` matrix for all 30 columns of Stock Research."""
-    styled = []
-    for row in data_rows:
-        sw_sc = row[5]
-        lt_sc = row[7]
-        best_sc = max((_sf(sw_sc) or 0.0), (_sf(lt_sc) or 0.0))
-        vv = str(row[25]).strip()
-        cmp_bg = GREEN_MINT if vv == "Undervalued" else (RED_ROSE if vv == "Expensive" else ("f8fafc", "0d1b2a", True))
-        if _is_na(row[4]):
-            cmp_bg = NA_STYLE
-        styles = [
-            _symbol_badge_from_score(best_sc, 80.0, 65.0),                            # 0 Symbol
-            INFO_SLATE,                                                               # 1 Company
-            ("eef2f7", "1f4e78", False),                                              # 2 Industry
-            _mcap_style(row[3]),                                                      # 3 Mkt Cap Cr
-            cmp_bg,                                                                   # 4 CMP
-            _score_style(sw_sc, 80.0, 65.0, 50.0),                                    # 5 Swing Score
-            SWING_CLASS_COLORS.get(str(row[6]).strip(), NA_STYLE),                    # 6 Swing Setup
-            _score_style(lt_sc, 75.0, 62.0, 48.0),                                    # 7 LT Score
-            LT_CLASS_COLORS.get(str(row[8]).strip(), NA_STYLE),                       # 8 LT Classification
-            _pos_neg_style(row[9], 8.0, -8.0),                                        # 9 RS vs N500 (3M)
-            _tier_high_good(row[10], 55.0, 40.0, 25.0),                               # 10 Delivery %
-            (NA_STYLE if _is_na(row[11]) else BLUE_SOFT),                             # 11 Entry Zone
-            (NA_STYLE if _is_na(row[12]) else RED_ROSE),                              # 12 Stop-Loss
-            (NA_STYLE if _is_na(row[13]) else GREEN_MINT),                            # 13 Target
-            _tier_high_good(row[14], 2.5, 2.0, 1.5),                                  # 14 R:R
-            _tier_high_good(row[15], 18.0, 10.0, 3.0),                                # 15 Rev 3Y %
-            _tier_high_good(row[16], 18.0, 10.0, 3.0),                                # 16 PAT 3Y %
-            _tier_high_good(row[17], 22.0, 14.0, 8.0),                                # 17 ROCE %
-            _tier_high_good(row[18], 20.0, 14.0, 9.0),                                # 18 ROE %
-            _tier_low_good(row[19], 0.5, 1.0),                                        # 19 Debt/Eq
-            _tier_high_good(row[20], 1.0, 0.80, 0.55),                                # 20 CFO/PAT
-            _pe_style(row[21], row[22]),                                              # 21 PE
-            (NA_STYLE if _is_na(row[22]) else REF_SLATE),                             # 22 Peer PE
-            _fair_value_style(row[23], row[4]),                                       # 23 Fair Value
-            _tier_high_good(row[24], 20.0, 5.0, -10.0),                               # 24 Upside %
-            VALUATION_COLORS.get(vv, NA_STYLE),                                       # 25 Valuation
-            _events_text_style(row[26]),                                              # 26 Recent Events & Warnings
-            (NA_STYLE if _is_na(row[27]) else INFO_SLATE),                            # 27 Reporting Period
-            CONFIDENCE_COLORS.get(str(row[28]).strip(), NA_STYLE),                    # 28 Price Conf
-            CONFIDENCE_COLORS.get(str(row[29]).strip(), NA_STYLE),                    # 29 Fund Conf
         ]
         styled.append(styles)
     return styled

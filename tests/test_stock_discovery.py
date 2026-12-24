@@ -73,6 +73,9 @@ class MockSH:
         self.sheets[title] = ws
         return ws
 
+    def del_worksheet(self, ws):
+        self.sheets.pop(ws.title, None)
+
 
 class TestStockDiscovery(unittest.TestCase):
     def setUp(self):
@@ -271,6 +274,9 @@ class TestStockDiscovery(unittest.TestCase):
         sw_with_small = sw + [{**sw[0], "symbol": "TINYCAP", "mcap_cr": 2000.0}]
         lt_with_small = lt + [{**lt[0], "symbol": "TINYCAP", "mcap_cr": 2000.0}]
 
+        # Pre-seed deprecated Stock Research to confirm cleanup works without touching portfolio tabs
+        sh.add_worksheet("Stock Research")
+
         with patch("sheet_writer.batch_update_safe") as mock_batch:
             write_all_discovery_tabs(
                 sh, "2026-12-22", regime, sw_with_small, lt_with_small, improving, {}, [], sig_recs,
@@ -279,13 +285,13 @@ class TestStockDiscovery(unittest.TestCase):
 
         for tab in DISCOVERY_TABS:
             self.assertIn(tab, sh.sheets)
-        # Verify every new tab emits updateCells coloring covering every single column
+        self.assertNotIn("Stock Research", sh.sheets)
+        # Verify every remaining new tab emits updateCells coloring covering every single column
         all_reqs = [req for call in mock_batch.call_args_list for req in call[0][1]]
         update_cells_reqs = [r["updateCells"] for r in all_reqs if "updateCells" in r]
         expected_col_widths_by_ws = {
             sh.sheets["Swing Scanner"].id: 36,
             sh.sheets["Long Term Scanner"].id: 35,
-            sh.sheets["Stock Research"].id: 30,
             sh.sheets["Signal History"].id: 16,
         }
         seen_widths = {}

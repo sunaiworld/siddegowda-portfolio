@@ -105,10 +105,8 @@ DISCOVERY_TABS = [
     "Stock Dashboard",
     "Swing Scanner",
     "Long Term Scanner",
-    "Stock Research",
     "Signal History",
 ]
 
 MAX_DASHBOARD_ROWS = 15
-MAX_RESEARCH_ROWS = 75
 SHORTLIST_MIN_SCORE = 68.0
