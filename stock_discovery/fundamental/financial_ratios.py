@@ -25,7 +25,9 @@ def classify_business_type(f, nse_industry=""):
         return "FINANCIAL_INSURANCE"
     if any(k in txt for k in ("bank", "nbfc", "non banking financial", "housing finance", "microfinance", "credit services")):
         return "FINANCIAL_LENDER"
-    if "financial" in str(nse_industry or "").lower() and not any(k in txt for k in ("exchange", "asset management", "amc", "ratings", "broking", "wealth")):
+    if "financial" in str(nse_industry or "").lower() and not any(
+        k in txt for k in ("exchange", "asset management", "amc", "ratings", "broking", "broker", "wealth", "capital markets", "fintech", "depository", "clearing")
+    ):
         return "FINANCIAL_LENDER"
     return "NON_FINANCIAL"
 
@@ -156,8 +158,14 @@ def compute_fundamental_ratios(f, nse_industry=""):
                 latest_fcf = fcf_vals[-1]
                 fcf_pos_yrs = sum(1 for v in fcf_vals[-3:] if v > 0)
 
-    # Balance Sheet & Interest Coverage (Non-financials)
+    # Balance Sheet, Debt Trend & Interest Coverage (Non-financials)
     debt_eq = None if is_fin else _sf(f.get("debt_eq"))
+    debt_trend = None
+    if not is_fin and isinstance(debt_hist, dict) and len(debt_hist) >= 2:
+        d_pts = sorted((int(str(k)[:4]), _sf(v)) for k, v in debt_hist.items() if _sf(v) is not None)
+        if len(d_pts) >= 2 and d_pts[0][1] > 0:
+            debt_trend = round((d_pts[-1][1] / d_pts[0][1] - 1.0) * 100.0, 1)
+
     interest_coverage = None
     if not is_fin and isinstance(ebit_hist, dict) and isinstance(int_hist, dict):
         cy_i = sorted(set(ebit_hist.keys()) & set(int_hist.keys()))
@@ -168,6 +176,11 @@ def compute_fundamental_ratios(f, nse_industry=""):
             if eb is not None and ie is not None and abs(ie) > 0:
                 interest_coverage = round(eb / abs(ie), 2)
 
+    # Multi-year consistency counts (how many of last 3-4 years showed positive rev/PAT growth)
+    rev_pts = sorted((int(str(k)[:4]), _sf(v)) for k, v in rev_hist.items() if _sf(v) is not None) if isinstance(rev_hist, dict) else []
+    rev_growth_yrs = sum(1 for i in range(1, len(rev_pts)) if rev_pts[i][1] > rev_pts[i - 1][1]) if len(rev_pts) >= 2 else 0
+    pat_growth_yrs = sum(1 for i in range(1, len(ni_pts)) if ni_pts[i][1] > ni_pts[i - 1][1]) if len(ni_pts) >= 2 else 0
+
     return {
         "business_type": biz_type,
         "rev_cagr_3y": rev_cagr_3y if rev_cagr_3y is not None else _sf(f.get("yf_rev_growth")),
@@ -176,6 +189,8 @@ def compute_fundamental_ratios(f, nse_industry=""):
         "pat_cagr_3y": pat_cagr_3y,
         "pat_1y_yoy": pat_1y_yoy if pat_1y_yoy is not None else _sf(f.get("yf_earn_growth")),
         "earnings_accel": earnings_accel,
+        "rev_growth_yrs": rev_growth_yrs,
+        "pat_growth_yrs": pat_growth_yrs,
         "roe": roe_latest,
         "roe_3y_avg": roe_3y_avg,
         "roe_consistent_yrs": roe_consistent_yrs,
@@ -188,6 +203,7 @@ def compute_fundamental_ratios(f, nse_industry=""):
         "fcf_positive": (latest_fcf > 0) if latest_fcf is not None else None,
         "fcf_pos_yrs": fcf_pos_yrs,
         "debt_eq": debt_eq,
+        "debt_trend": debt_trend,
         "interest_coverage": interest_coverage,
         "promoter_holding_pct": _sf(f.get("held_pct_insiders")),
         "institutional_holding_pct": _sf(f.get("held_pct_institutions")),

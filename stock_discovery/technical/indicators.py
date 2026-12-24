@@ -121,7 +121,19 @@ def compute_indicators(ohlcv_df):
     l20 = float(low.tail(20).min())
     base_tightness_pct = round((h20 - l20) / l20 * 100.0, 2) if l20 > 0 else None
     prev_20d_high = round(float(high.iloc[-21:-1].max()), 2) if n >= 21 else round(h20, 2)
+    sup_20d = round(l20, 2)
     prev_60d_low = round(float(low.tail(min(n, 60)).min()), 2)
+    res_60d = round(float(high.iloc[-min(n, 61):-1].max()), 2) if n >= 22 else prev_20d_high
+    pullback_from_20d_high_pct = round((cmp_v - h20) / h20 * 100.0, 2) if h20 > 0 else None
+
+    # Down-day vs Up-day volume ratio over trailing 15 sessions (checks selling pressure drying up)
+    down_vol_ratio = None
+    if n >= 16 and vol_avg20 > 0:
+        tail_c = close.tail(16).diff().iloc[1:]
+        tail_v = vol.tail(15)
+        dn_vols = tail_v[tail_c < 0]
+        if len(dn_vols) >= 2:
+            down_vol_ratio = round(float(dn_vols.mean()) / vol_avg20, 2)
 
     return {
         "cmp": round(cmp_v, 2),
@@ -145,6 +157,7 @@ def compute_indicators(ohlcv_df):
         "atr_pct": atr_pct,
         "vol_ratio_1d_20d": vol_ratio_1d_20d,
         "vol_ratio_5d_20d": vol_ratio_5d_20d,
+        "down_vol_ratio": down_vol_ratio,
         "turnover_cr": turnover_cr,
         "avg20_turnover_cr": avg20_turnover_cr,
         "deliv_qty": deliv_qty,
@@ -152,8 +165,11 @@ def compute_indicators(ohlcv_df):
         "high52": high52,
         "low52": low52,
         "pct_from_52w_high": pct_from_52w_high,
+        "pullback_from_20d_high_pct": pullback_from_20d_high_pct,
         "base_tightness_pct": base_tightness_pct,
         "prev_20d_high": prev_20d_high,
+        "sup_20d": sup_20d,
+        "res_60d": res_60d,
         "prev_60d_low": prev_60d_low,
         "latest_bar_date": win_252.index[-1].strftime("%Y-%m-%d") if hasattr(win_252.index[-1], "strftime") else str(win_252.index[-1])[:10],
     }

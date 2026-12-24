@@ -144,10 +144,12 @@ def update_signal_history(
     kept = [r for r in existing if r.get("Signal Date") != signal_date]
 
     new_entries = []
-    # Top shortlisted Swing setups
+    # Top shortlisted actionable Swing setups (excludes High Chasing Risk & Weak/Downtrend/Avoid)
     sw_qual = [
         r for r in (swing_results or [])
-        if r["swing_score"] >= min_score and r["classification"] != "No Clear Setup"
+        if r["swing_score"] >= min_score
+        and r.get("chasing_risk") != "High"
+        and r["classification"] in ("Potential Entry", "Early Opportunity", "Watch for Breakout", "Recovery Watch")
     ][:max_new_per_scanner]
     for r in sw_qual:
         new_entries.append({
@@ -164,11 +166,11 @@ def update_signal_history(
             "5D Excess vs N50 %": "", "20D Excess vs N50 %": "",
         })
 
-    # Top shortlisted Long-Term candidates
+    # Top shortlisted Long-Term candidates (Strong + Attractive / Fair / Improving)
     lt_qual = [
         r for r in (lt_results or [])
         if (r.get("longterm_score") or 0) >= min_score
-        and r.get("classification") not in ("Weak / Deteriorating", "Insufficient Data")
+        and r["classification"] in ("Strong + Attractive", "Strong + Fair", "Improving")
         and r.get("cmp")
     ][:max_new_per_scanner]
     for r in lt_qual:

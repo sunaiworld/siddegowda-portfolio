@@ -2,13 +2,14 @@
 Lookahead-Free Historical Backtesting Engine for Stock Discovery.
 
 Evaluates historical Swing signals on slices strictly <= `eval_date`:
-  - Buckets: Score 80+, Score 65-79, and < 65 baseline
-  - Horizons: 5, 10, 20 trading days (plus 6M/12M trend check on available bars)
-  - Measures: Gross & net return after realistic Indian delivery cost/slippage (0.35% RT),
-    benchmark-relative excess return vs Nifty 50 / Nifty 500, max drawdown, hit rate,
-    false positives (20D return < -5%), and false negatives (<65 baseline movers > +15%).
-  - Uses point-in-time constituent lookup via `load_point_in_time_universe` and explicitly
-    reports survivorship & historical-fundamental limitations.
+  - Opportunity Score Buckets: Score 80+, Score 65-79, < 65 baseline
+  - Entry-Timing Setup Cohorts:
+      * actionable_entries: Potential Entry, Early Opportunity, Watch for Breakout
+      * extended_chasing:   Watch for Pullback (High chasing risk / extended rally)
+      * recovery_watch:     Recovery Watch
+      * downtrend:          Downtrend
+  - Horizons: 10D (~2W), 20D (~4W), 40D (~8W) net of realistic Indian delivery friction (0.35% RT)
+  - Benchmark excess return vs Nifty 50 / Nifty 500, hit rate, max 20D drawdown, FP/FN rates
 """
 
 import json
@@ -17,10 +18,15 @@ import statistics
 
 from stock_discovery.config import BACKTEST_REPORT_JSON, BACKTEST_ROUNDTRIP_COST_PCT
 from stock_discovery.data.market_regime import analyze_market_regime
-from stock_discovery.scoring.swing_score import compute_swing_score
+from stock_discovery.scoring.swing_score import (
+    assess_chasing_risk,
+    compute_entry_timing_score,
+    compute_momentum_score,
+    compute_swing_opportunity_score,
+)
 from stock_discovery.technical.indicators import compute_indicators
 from stock_discovery.technical.relative_strength import compute_relative_strength
-from stock_discovery.technical.swing_scanner import classify_swing_setup
+from stock_discovery.technical.swing_scanner import _compute_structural_risk_reward, classify_swing_setup
 from stock_discovery.universe.nifty500 import load_point_in_time_universe
 
 
@@ -28,9 +34,9 @@ def _bucket_stats(trades, cost_pct=BACKTEST_ROUNDTRIP_COST_PCT):
     if not trades:
         return {
             "count": 0,
-            "avg_5d_net_pct": None,
             "avg_10d_net_pct": None,
             "avg_20d_net_pct": None,
+            "avg_40d_net_pct": None,
             "median_20d_net_pct": None,
             "avg_20d_excess_n50_pct": None,
             "avg_20d_excess_n500_pct": None,
@@ -43,9 +49,9 @@ def _bucket_stats(trades, cost_pct=BACKTEST_ROUNDTRIP_COST_PCT):
         v = [x for x in vals if x is not None]
         return round(statistics.mean(v), 2) if v else None
 
-    net_5 = [t["ret_5d"] - cost_pct for t in trades if t["ret_5d"] is not None]
     net_10 = [t["ret_10d"] - cost_pct for t in trades if t["ret_10d"] is not None]
     net_20 = [t["ret_20d"] - cost_pct for t in trades if t["ret_20d"] is not None]
+    net_40 = [t["ret_40d"] - cost_pct for t in trades if t["ret_40d"] is not None]
     ex_n50 = [t["ex_n50_20d"] - cost_pct for t in trades if t["ex_n50_20d"] is not None]
     ex_n500 = [t["ex_n500_20d"] - cost_pct for t in trades if t["ex_n500_20d"] is not None]
     dds = [t["max_dd_20d"] for t in trades if t["max_dd_20d"] is not None]
@@ -54,9 +60,9 @@ def _bucket_stats(trades, cost_pct=BACKTEST_ROUNDTRIP_COST_PCT):
     fp = sum(1 for x in net_20 if x < -5.0)
     return {
         "count": len(trades),
-        "avg_5d_net_pct": _mean(net_5),
         "avg_10d_net_pct": _mean(net_10),
         "avg_20d_net_pct": _mean(net_20),
+        "avg_40d_net_pct": _mean(net_40),
         "median_20d_net_pct": round(statistics.median(net_20), 2) if net_20 else None,
         "avg_20d_excess_n50_pct": _mean(ex_n50),
         "avg_20d_excess_n500_pct": _mean(ex_n500),
@@ -76,7 +82,7 @@ def run_swing_backtest(
 ):
     """
     Runs a deterministic, zero-lookahead walk-forward swing backtest across
-    all available OHLCV trading sessions (leaving 20 forward bars for outcome measurement).
+    all available OHLCV trading sessions (2W/4W/8W horizons).
     """
     n50_df = index_ohlcv_map.get("IDX:Nifty 50")
     n500_df = index_ohlcv_map.get("IDX:Nifty 500")
@@ -93,6 +99,12 @@ def run_swing_backtest(
     bucket_80_plus = []
     bucket_65_79 = []
     bucket_below_65 = []
+    setup_cohorts = {
+        "actionable_entries": [],
+        "extended_chasing": [],
+        "recovery_watch": [],
+        "downtrend": [],
+    }
     pit_used_dates = 0
     fallback_dates = 0
 
@@ -107,7 +119,6 @@ def run_swing_backtest(
             fallback_dates += 1
             active_syms = [r["Symbol"] for r in universe_records]
 
-        # Slice index history strictly <= eval_ts
         idx_slice = {
             k: df.loc[df.index <= eval_ts]
             for k, df in index_ohlcv_map.items()
@@ -146,16 +157,23 @@ def run_swing_backtest(
 
         for sym, ind, df_full in day_rows:
             rs = compute_relative_strength(ind, ind_map.get(sym, ""), idx_slice)
-            score, _ = compute_swing_score(ind, rs, regime_info)
-            setup = classify_swing_setup(ind, rs, score)
+            lvl = _compute_structural_risk_reward(ind)
+            crr = lvl["rr_ratio"]
+            mom, _ = compute_momentum_score(ind, rs, regime_info)
+            crisk, _ = assess_chasing_risk(ind, rs, current_rr=crr)
+            et = compute_entry_timing_score(ind, rs, current_rr=crr, chasing_risk=crisk)
+            score = compute_swing_opportunity_score(mom, et, crr, crisk, ind)
+            setup = classify_swing_setup(
+                ind, rs, score, momentum_score=mom, entry_timing_score=et, chasing_risk=crisk, rr_ratio=crr
+            )
 
             df_fut = df_full.loc[df_full.index > eval_ts]
             if len(df_fut) < 20:
                 continue
             entry_px = ind["cmp"]
-            c5 = float(df_fut["Close"].iloc[4])
             c10 = float(df_fut["Close"].iloc[9])
             c20 = float(df_fut["Close"].iloc[19])
+            c40 = float(df_fut["Close"].iloc[39]) if len(df_fut) >= 40 else None
             low_20 = float(df_fut["Low"].iloc[:20].min())
 
             rec = {
@@ -163,9 +181,9 @@ def run_swing_backtest(
                 "symbol": sym,
                 "score": score,
                 "setup": setup,
-                "ret_5d": round((c5 / entry_px - 1.0) * 100.0, 2),
                 "ret_10d": round((c10 / entry_px - 1.0) * 100.0, 2),
                 "ret_20d": round((c20 / entry_px - 1.0) * 100.0, 2),
+                "ret_40d": round((c40 / entry_px - 1.0) * 100.0, 2) if c40 is not None else None,
                 "ex_n50_20d": round(((c20 / entry_px - 1.0) * 100.0) - n50_ret_20d, 2),
                 "ex_n500_20d": round(((c20 / entry_px - 1.0) * 100.0) - n500_ret_20d, 2) if n500_ret_20d is not None else None,
                 "max_dd_20d": round((low_20 / entry_px - 1.0) * 100.0, 2),
@@ -177,7 +195,15 @@ def run_swing_backtest(
             else:
                 bucket_below_65.append(rec)
 
-    # False negatives: strong >15% 20D gainers missed in <65 bucket
+            if setup in ("Potential Entry", "Early Opportunity", "Watch for Breakout"):
+                setup_cohorts["actionable_entries"].append(rec)
+            elif setup == "Watch for Pullback":
+                setup_cohorts["extended_chasing"].append(rec)
+            elif setup == "Recovery Watch":
+                setup_cohorts["recovery_watch"].append(rec)
+            elif setup == "Downtrend":
+                setup_cohorts["downtrend"].append(rec)
+
     fn_count = sum(1 for t in bucket_below_65 if (t["ret_20d"] or 0.0) >= 15.0)
     fn_rate = round(fn_count / len(bucket_below_65) * 100.0, 1) if bucket_below_65 else None
 
@@ -191,6 +217,7 @@ def run_swing_backtest(
         "score_80_plus": _bucket_stats(bucket_80_plus),
         "score_65_79": _bucket_stats(bucket_65_79),
         "score_below_65_baseline": _bucket_stats(bucket_below_65),
+        "setup_cohorts": {k: _bucket_stats(v) for k, v in setup_cohorts.items()},
         "false_negative_15pct_count": fn_count,
         "false_negative_15pct_rate_pct": fn_rate,
         "longterm_backtest_limitation": (

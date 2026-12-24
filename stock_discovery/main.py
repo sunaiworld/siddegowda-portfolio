@@ -29,7 +29,7 @@ from stock_discovery.dashboard.google_sheets_writer import write_all_discovery_t
 from stock_discovery.dashboard.telegram_notifier import send_discovery_alert
 from stock_discovery.data.data_validation import validate_fundamental_data, validate_price_data
 from stock_discovery.data.events_monitor import collect_events_and_risks
-from stock_discovery.data.financial_data import fetch_nse_corporate_announcements, refresh_fundamentals_incremental
+from stock_discovery.data.financial_data import fetch_nse_corporate_announcements, load_all_fundamentals, refresh_fundamentals_incremental
 from stock_discovery.data.market_regime import analyze_market_regime
 from stock_discovery.data.price_data import load_bulk_ohlcv, resolve_latest_nse_trading_date, sync_ohlcv_and_benchmarks
 from stock_discovery.fundamental.longterm_scanner import scan_longterm_universe
@@ -92,10 +92,18 @@ def run_discovery_pipeline(
     regime_info = analyze_market_regime(index_ohlcv_map, indicators_by_sym)
     log.info(f"[3/8] Market Regime: {regime_info['regime']} | Nifty50={regime_info['nifty50_cmp']} | >50EMA={regime_info['pct_above_50dma']}%")
 
-    # 5. Swing Scanner (100-pt technical model)
-    swing_results = scan_swing_universe(universe, ohlcv_map, index_ohlcv_map, regime_info, price_val_map)
+    # 5. Swing Scanner (load cached fundamentals early for Recovery Watch fundamental-deterioration guard)
+    cached_fmap = load_all_fundamentals(db_path=FUNDAMENTALS_DB_PATH)
+    fund_det_map = {}
+    for s, cf in cached_fmap.items():
+        yg = cf.get("yf_earn_growth")
+        if yg is not None and yg <= -20.0:
+            fund_det_map[s] = True
+    swing_results = scan_swing_universe(
+        universe, ohlcv_map, index_ohlcv_map, regime_info, price_val_map, fund_deterioration_map=fund_det_map
+    )
     prio_syms = [r["symbol"] for r in swing_results[:120]]
-    log.info(f"[4/8] Swing Scanner: {len(swing_results)} evaluated | Top={swing_results[0]['symbol']} ({swing_results[0]['swing_score']})" if swing_results else "[4/8] Swing Scanner: 0 evaluated")
+    log.info(f"[4/8] Swing Scanner: {len(swing_results)} evaluated | Top={swing_results[0]['symbol']} (Opp={swing_results[0]['swing_score']}, Mom={swing_results[0]['momentum_score']}, ET={swing_results[0]['entry_timing_score']})" if swing_results else "[4/8] Swing Scanner: 0 evaluated")
 
     # 6. Incremental Fundamentals & Long-Term Scanner (100-pt fundamental model)
     eff_refresh = None if (max_fund_refresh is not None and int(max_fund_refresh) < 0) else max_fund_refresh

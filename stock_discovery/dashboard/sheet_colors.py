@@ -33,22 +33,61 @@ RED_ROSE = ("fef2f0", "c62828", False)
 RED_DEEP = ("f4cccc", "990000", True)
 
 SWING_CLASS_COLORS = {
-    "Relative Strength Leader": ("c6efce", "276221", True),
-    "Breakout Watch":           ("d9ead3", "0b8043", True),
-    "Pullback Opportunity":     ("e8f0fe", "1967d2", True),
-    "Consolidation":            ("fff2cc", "7f4f00", True),
-    "No Clear Setup":           ("f1f1f1", "666666", False),
+    "Potential Entry":    ("c6efce", "276221", True),
+    "Early Opportunity":  ("d9ead3", "0b8043", True),
+    "Watch for Breakout": ("e8f0fe", "1967d2", True),
+    "Recovery Watch":     ("e0f2fe", "0369a1", True),
+    "Watch for Pullback": ("fff2cc", "7f4f00", True),
+    "Weak Momentum":      ("f1f1f1", "666666", False),
+    "Downtrend":          ("fde9d9", "c62828", True),
+    "Avoid":              ("f4cccc", "990000", True),
 }
 
 LT_CLASS_COLORS = {
-    "Quality Compounders":           ("c6efce", "276221", True),
-    "Undervalued Quality Companies": ("d9ead3", "0b8043", True),
-    "Improving Businesses":          ("e8f0fe", "1967d2", True),
-    "Earnings Acceleration":         ("f3e8fd", "6a1b9a", True),
-    "Quality Watch":                 ("fff2cc", "7f4f00", True),
-    "Weak / Deteriorating":          ("fde9d9", "c62828", True),
-    "Insufficient Data":             ("f1f1f1", "666666", False),
+    "Strong + Attractive": ("c6efce", "276221", True),
+    "Strong + Fair":       ("d9ead3", "0b8043", True),
+    "Strong + Expensive":  ("fff2cc", "7f4f00", True),
+    "Improving":           ("e8f0fe", "1967d2", True),
+    "Deteriorating":       ("f4cccc", "990000", True),
+    "Weak":                ("fde9d9", "c62828", True),
+    "Insufficient Data":   ("f1f1f1", "666666", False),
 }
+
+CHASING_RISK_COLORS = {
+    "Low":    ("d9ead3", "0b8043", True),
+    "Medium": ("fff2cc", "7f4f00", True),
+    "High":   ("fde9d9", "c62828", True),
+}
+
+QUALITY_BADGE_COLORS = {
+    "Strong":       ("c6efce", "276221", True),
+    "Fortress":     ("c6efce", "276221", True),
+    "Consistent":   ("c6efce", "276221", True),
+    "Accelerating": ("d9ead3", "0b8043", True),
+    "Good":         ("d9ead3", "0b8043", True),
+    "Healthy":      ("d9ead3", "0b8043", True),
+    "Moderate":     ("fff2cc", "7f4f00", False),
+    "Slowing":      ("fce5cd", "b45309", False),
+    "Leveraged":    ("fde9d9", "c62828", False),
+    "Weak":         ("fde9d9", "c62828", True),
+    "Declining":    ("f4cccc", "990000", True),
+    "N/A":          NA_STYLE,
+}
+
+
+def _action_text_style(text):
+    s = str(text or "").strip().upper()
+    if not s or s == "N/A":
+        return NA_STYLE
+    if s.startswith(("BUY SETUP", "RESEARCH")):
+        return GREEN_MINT
+    if s.startswith(("ACCUMULATE", "MONITOR")):
+        return BLUE_SOFT
+    if s.startswith(("WATCH", "WAIT")):
+        return AMBER_WARM
+    if s.startswith(("AVOID", "IGNORE")):
+        return RED_ROSE
+    return INFO_SLATE
 
 VALUATION_COLORS = {
     "Undervalued": ("d9ead3", "0b8043", True),
@@ -326,73 +365,80 @@ def _section_banner_style_row(row, num_cols):
 
 
 def style_swing_scanner_rows(data_rows):
-    """Build `(bg, fg, bold)` matrix for all 36 columns of Swing Scanner (CMP before Entry Zone, no Confidence)."""
+    """Build `(bg, fg, bold)` matrix for all 40 columns of Swing Scanner."""
     styled = []
     for row in data_rows:
         if sheet_formatter.is_mcap_section_row(row):
-            styled.append(_section_banner_style_row(row, 36))
+            styled.append(_section_banner_style_row(row, 40))
             continue
         score = row[4]
-        cls = str(row[5]).strip()
-        rs_sec = _sf(row[11])
+        mom = row[5]
+        et = row[6]
+        cr = str(row[7]).strip()
+        cls = str(row[8]).strip()
+        rs_sec = _sf(row[15])
         sec_tint = GREEN_MINT if (rs_sec is not None and rs_sec > 0) else (RED_ROSE if (rs_sec is not None and rs_sec < 0) else INFO_SLATE)
         styles = [
             ("f8fafc", "555555", False),                                              # 0 Row #
-            _symbol_badge_from_score(score, 80.0, 65.0),                              # 1 Symbol
+            _symbol_badge_from_score(score, 78.0, 64.0),                              # 1 Symbol
             sec_tint,                                                                 # 2 Industry
             _mcap_style(row[3]),                                                      # 3 Mkt Cap Cr
-            _score_style(score, 80.0, 65.0, 50.0),                                    # 4 Swing Score
-            SWING_CLASS_COLORS.get(cls, INFO_SLATE),                                  # 5 Classification
-            _pos_neg_style(row[6], 3.0, -3.0),                                        # 6 1D %
-            _pos_neg_style(row[7], 8.0, -8.0),                                        # 7 1M %
-            _pos_neg_style(row[8], 15.0, -10.0),                                      # 8 3M %
-            _pos_neg_style(row[9], 5.0, -5.0),                                        # 9 RS vs N50 (1M)
-            _pos_neg_style(row[10], 8.0, -8.0),                                       # 10 RS vs N500 (3M)
-            _pos_neg_style(row[11], 5.0, -5.0),                                       # 11 RS vs Sector (1M)
-            sec_tint,                                                                 # 12 Sector Index
-            _pos_neg_style(row[13], 5.0, -5.0),                                       # 13 % > 20 EMA
-            _pos_neg_style(row[14], 5.0, -5.0),                                       # 14 % > 50 EMA
-            _pos_neg_style(row[15], 10.0, -10.0),                                     # 15 % > 200 DMA
-            _tier_high_good(row[16], None, -10.0, -25.0),                              # 16 % from 52W High
-            _rsi_style(row[17]),                                                      # 17 RSI
-            _pos_neg_style(row[18], 5.0, -5.0),                                       # 18 MACD Hist
-            (GREEN_BRIGHT if (_sf(row[19]) or 0) >= 2.0 else (GREEN_SOFT if (_sf(row[19]) or 0) >= 1.4 else (BLUE_SOFT if (_sf(row[19]) or 0) >= 1.0 else (NA_STYLE if _is_na(row[19]) else ("f5f5f5", "555555", False))))),  # 19 Vol 1D/20D
-            (GREEN_SOFT if (_sf(row[20]) or 0) >= 1.4 else (BLUE_SOFT if (_sf(row[20]) or 0) >= 1.1 else (NA_STYLE if _is_na(row[20]) else ("f5f5f5", "555555", False)))),  # 20 Vol 5D/20D
-            _tier_high_good(row[21], 55.0, 40.0, 25.0),                               # 21 Delivery %
-            (GREEN_SOFT if (_sf(row[22]) or 0) >= 50.0 else (BLUE_SOFT if (_sf(row[22]) or 0) >= 10.0 else (AMBER_SOFT if (_sf(row[22]) or 0) >= 3.0 else (NA_STYLE if _is_na(row[22]) else RED_SOFT)))),  # 22 Turnover (Cr)
-            _tier_low_good(row[23], 2.5, 4.0),                                        # 23 ATR %
-            _tier_low_good(row[24], 10.0, 16.0),                                      # 24 Base Tightness %
-            _cmp_trend_style(row[25], row[14], row[15]),                              # 25 CMP
-            (NA_STYLE if _is_na(row[26]) else BLUE_SOFT),                             # 26 Entry Zone
-            (NA_STYLE if _is_na(row[27]) else RED_ROSE),                              # 27 Stop-Loss
-            (NA_STYLE if _is_na(row[28]) else GREEN_MINT),                            # 28 Target
-            _tier_high_good(row[29], 2.5, 2.0, 1.5),                                 # 29 R:R
-            _score_style(row[30], 20.0, 15.0, 10.0),                                  # 30 RS Pts (25)
-            _score_style(row[31], 16.0, 12.0, 8.0),                                   # 31 Trend Pts (20)
-            _score_style(row[32], 15.0, 10.0, 6.0),                                   # 32 Vol Pts (20)
-            _score_style(row[33], 12.0, 8.0, 5.0),                                    # 33 Brk Pts (15)
-            _score_style(row[34], 8.0, 6.0, 4.0),                                     # 34 Liq Pts (10)
-            _score_style(row[35], 8.0, 6.0, 4.0),                                     # 35 Mkt/Sec (10)
+            _score_style(score, 78.0, 64.0, 50.0),                                    # 4 Swing Score
+            _score_style(mom, 78.0, 62.0, 48.0),                                      # 5 Momentum Score
+            _score_style(et, 75.0, 62.0, 48.0),                                       # 6 Entry Timing Score
+            CHASING_RISK_COLORS.get(cr, NA_STYLE),                                    # 7 Chasing Risk
+            SWING_CLASS_COLORS.get(cls, INFO_SLATE),                                  # 8 Classification
+            _action_text_style(row[9]),                                               # 9 Action / Reason
+            _pos_neg_style(row[10], 3.0, -3.0),                                       # 10 1D %
+            _pos_neg_style(row[11], 8.0, -8.0),                                       # 11 1M %
+            _pos_neg_style(row[12], 15.0, -10.0),                                     # 12 3M %
+            _pos_neg_style(row[13], 5.0, -5.0),                                       # 13 RS vs N50 (1M)
+            _pos_neg_style(row[14], 8.0, -8.0),                                       # 14 RS vs N500 (3M)
+            _pos_neg_style(row[15], 5.0, -5.0),                                       # 15 RS vs Sector (1M)
+            sec_tint,                                                                 # 16 Sector Index
+            _pos_neg_style(row[17], 5.0, -5.0),                                       # 17 % > 20 EMA
+            _pos_neg_style(row[18], 5.0, -5.0),                                       # 18 % > 50 EMA
+            _pos_neg_style(row[19], 10.0, -10.0),                                     # 19 % > 200 DMA
+            _tier_high_good(row[20], None, -10.0, -25.0),                              # 20 % from 52W High
+            _rsi_style(row[21]),                                                      # 21 RSI
+            _pos_neg_style(row[22], 5.0, -5.0),                                       # 22 MACD Hist
+            (GREEN_BRIGHT if (_sf(row[23]) or 0) >= 2.0 else (GREEN_SOFT if (_sf(row[23]) or 0) >= 1.4 else (BLUE_SOFT if (_sf(row[23]) or 0) >= 1.0 else (NA_STYLE if _is_na(row[23]) else ("f5f5f5", "555555", False))))),  # 23 Vol 1D/20D
+            (GREEN_SOFT if (_sf(row[24]) or 0) >= 1.4 else (BLUE_SOFT if (_sf(row[24]) or 0) >= 1.1 else (NA_STYLE if _is_na(row[24]) else ("f5f5f5", "555555", False)))),  # 24 Vol 5D/20D
+            _tier_high_good(row[25], 55.0, 40.0, 25.0),                               # 25 Delivery %
+            (GREEN_SOFT if (_sf(row[26]) or 0) >= 50.0 else (BLUE_SOFT if (_sf(row[26]) or 0) >= 10.0 else (AMBER_SOFT if (_sf(row[26]) or 0) >= 3.0 else (NA_STYLE if _is_na(row[26]) else RED_SOFT)))),  # 26 Turnover (Cr)
+            _tier_low_good(row[27], 2.5, 4.0),                                        # 27 ATR %
+            _tier_low_good(row[28], 10.0, 16.0),                                      # 28 Base Tightness %
+            _cmp_trend_style(row[29], row[18], row[19]),                              # 29 CMP
+            (AMBER_SOFT if str(row[30]).startswith("WAIT") else (NA_STYLE if _is_na(row[30]) else BLUE_SOFT)),  # 30 Entry Zone
+            (NA_STYLE if _is_na(row[31]) else RED_ROSE),                              # 31 Stop-Loss
+            (NA_STYLE if _is_na(row[32]) else GREEN_MINT),                            # 32 Target
+            _tier_high_good(row[33], 2.5, 2.0, 1.5),                                 # 33 R:R
+            _score_style(row[34], 20.0, 15.0, 10.0),                                  # 34 RS Pts (25)
+            _score_style(row[35], 16.0, 12.0, 8.0),                                   # 35 Trend Pts (20)
+            _score_style(row[36], 15.0, 10.0, 6.0),                                   # 36 Vol Pts (20)
+            _score_style(row[37], 12.0, 8.0, 5.0),                                    # 37 Brk Pts (15)
+            _score_style(row[38], 8.0, 6.0, 4.0),                                     # 38 Liq Pts (10)
+            _score_style(row[39], 8.0, 6.0, 4.0),                                     # 39 Mkt/Sec (10)
         ]
         styled.append(styles)
     return styled
 
 
 def style_longterm_scanner_rows(data_rows):
-    """Build `(bg, fg, bold)` matrix for all 35 columns of Long Term Scanner (CMP before Fair Value, no Confidence)."""
+    """Build `(bg, fg, bold)` matrix for all 40 columns of Long Term Scanner."""
     styled = []
     for row in data_rows:
         if sheet_formatter.is_mcap_section_row(row):
-            styled.append(_section_banner_style_row(row, 35))
+            styled.append(_section_banner_style_row(row, 40))
             continue
         btype = str(row[3]).strip()
         lt_score = row[4]
         cls = str(row[5]).strip()
-        vv = str(row[30]).strip()
+        vv = str(row[35]).strip()
         cmp_bg = GREEN_MINT if vv == "Undervalued" else (RED_ROSE if vv == "Expensive" else ("fdf9e3", "7f4f00", False))
-        if _is_na(row[27]):
+        if _is_na(row[31]):
             cmp_bg = NA_STYLE
-        fcf_s = str(row[19]).strip()
+        fcf_s = str(row[23]).strip()
         fcf_style = GREEN_SOFT_B if fcf_s == "Yes" else (RED_SOFT if fcf_s == "No" else NA_STYLE)
         styles = [
             ("f8fafc", "555555", False),                                              # 0 Row #
@@ -401,35 +447,40 @@ def style_longterm_scanner_rows(data_rows):
             BUSINESS_TYPE_COLORS.get(btype, INFO_SLATE),                              # 3 Business Type
             _score_style(lt_score, 75.0, 62.0, 48.0),                                 # 4 LT Score
             LT_CLASS_COLORS.get(cls, INFO_SLATE),                                     # 5 Classification
-            _mcap_style(row[6]),                                                      # 6 Mkt Cap Cr
-            _tier_high_good(row[7], 18.0, 10.0, 3.0),                                 # 7 Rev 3Y CAGR %
-            _tier_high_good(row[8], 18.0, 10.0, 3.0),                                 # 8 Rev 5Y CAGR %
-            _tier_high_good(row[9], 18.0, 10.0, 3.0),                                 # 9 EBITDA 3Y %
-            _tier_high_good(row[10], 18.0, 10.0, 3.0),                                # 10 PAT 3Y CAGR %
-            _tier_high_good(row[11], 18.0, 10.0, 0.0),                                # 11 PAT 1Y YoY %
-            _pos_neg_style(row[12], 5.0, -5.0),                                       # 12 Earn Accel %
-            _tier_high_good(row[13], 22.0, 14.0, 8.0),                                # 13 ROCE 3Y %
-            _tier_high_good(row[14], 20.0, 14.0, 9.0),                                # 14 ROE 3Y %
-            _roa_style(row[15], btype),                                               # 15 ROA %
-            _tier_high_good(row[16], 24.0, 14.0, 8.0),                                # 16 OPM %
-            _pos_neg_style(row[17], 2.0, -2.0),                                       # 17 OPM Delta
-            _tier_high_good(row[18], 1.0, 0.80, 0.55),                                # 18 CFO/PAT
-            fcf_style,                                                                # 19 FCF Positive
-            _tier_low_good(row[20], 0.5, 1.0),                                        # 20 Debt/Eq
-            _tier_high_good(row[21], 8.0, 4.0, 2.0),                                  # 21 Int Cov
-            _pe_style(row[22], row[23]),                                              # 22 PE
-            (NA_STYLE if _is_na(row[23]) else REF_SLATE),                             # 23 Peer PE
-            _pb_style(row[24], row[25]),                                              # 24 P/B
-            (NA_STYLE if _is_na(row[25]) else REF_SLATE),                             # 25 Peer P/B
-            _tier_low_good(row[26], 15.0, 25.0),                                      # 26 EV/EBITDA
-            cmp_bg,                                                                   # 27 CMP
-            _fair_value_style(row[28], row[27]),                                      # 28 Fair Value
-            _tier_high_good(row[29], 20.0, 5.0, -10.0),                               # 29 Upside %
-            VALUATION_COLORS.get(vv, NA_STYLE),                                       # 30 Valuation
-            _tier_high_good(row[31], 60.0, 45.0, 25.0),                               # 31 Promoter %
-            _tier_high_good(row[32], 25.0, 15.0, 5.0),                                # 32 Inst %
-            (NA_STYLE if _is_na(row[33]) else INFO_SLATE),                            # 33 Reporting Period
-            _tier_high_good(row[34], 85.0, 65.0, 45.0),                               # 34 Fund Coverage %
+            QUALITY_BADGE_COLORS.get(str(row[6]).strip(), NA_STYLE),                  # 6 Earnings Quality
+            QUALITY_BADGE_COLORS.get(str(row[7]).strip(), NA_STYLE),                  # 7 Growth Consistency
+            QUALITY_BADGE_COLORS.get(str(row[8]).strip(), NA_STYLE),                  # 8 Business Health
+            _action_text_style(row[9]),                                               # 9 LT Opportunity
+            _mcap_style(row[10]),                                                     # 10 Mkt Cap Cr
+            _tier_high_good(row[11], 18.0, 10.0, 3.0),                                # 11 Rev 3Y CAGR %
+            _tier_high_good(row[12], 18.0, 10.0, 3.0),                                # 12 Rev 5Y CAGR %
+            _tier_high_good(row[13], 18.0, 10.0, 3.0),                                # 13 EBITDA 3Y %
+            _tier_high_good(row[14], 18.0, 10.0, 3.0),                                # 14 PAT 3Y CAGR %
+            _tier_high_good(row[15], 18.0, 10.0, 0.0),                                # 15 PAT 1Y YoY %
+            _pos_neg_style(row[16], 5.0, -5.0),                                       # 16 Earn Accel %
+            _tier_high_good(row[17], 22.0, 14.0, 8.0),                                # 17 ROCE 3Y %
+            _tier_high_good(row[18], 20.0, 14.0, 9.0),                                # 18 ROE 3Y %
+            _roa_style(row[19], btype),                                               # 19 ROA %
+            _tier_high_good(row[20], 24.0, 14.0, 8.0),                                # 20 OPM %
+            _pos_neg_style(row[21], 2.0, -2.0),                                       # 21 OPM Delta
+            _tier_high_good(row[22], 1.0, 0.80, 0.55),                                # 22 CFO/PAT
+            fcf_style,                                                                # 23 FCF Positive
+            _tier_low_good(row[24], 0.5, 1.0),                                        # 24 Debt/Eq
+            _tier_high_good(row[25], 8.0, 4.0, 2.0),                                  # 25 Int Cov
+            _pe_style(row[26], row[27]),                                              # 26 PE
+            (NA_STYLE if _is_na(row[27]) else REF_SLATE),                             # 27 Peer PE
+            _pb_style(row[28], row[29]),                                              # 28 P/B
+            (NA_STYLE if _is_na(row[29]) else REF_SLATE),                             # 29 Peer P/B
+            _tier_low_good(row[30], 15.0, 25.0),                                      # 30 EV/EBITDA
+            cmp_bg,                                                                   # 31 CMP
+            _fair_value_style(row[32], row[31]),                                      # 32 Fair Value
+            _tier_high_good(row[33], 20.0, 5.0, -10.0),                               # 33 Upside %
+            _tier_high_good(row[34], 15.0, 5.0, -10.0),                               # 34 Margin of Safety %
+            VALUATION_COLORS.get(vv, NA_STYLE),                                       # 35 Valuation
+            _tier_high_good(row[36], 60.0, 45.0, 25.0),                               # 36 Promoter %
+            _tier_high_good(row[37], 25.0, 15.0, 5.0),                                # 37 Inst %
+            (NA_STYLE if _is_na(row[38]) else INFO_SLATE),                            # 38 Reporting Period
+            _tier_high_good(row[39], 85.0, 65.0, 45.0),                               # 39 Fund Coverage %
         ]
         styled.append(styles)
     return styled
@@ -504,38 +555,39 @@ def build_dashboard_color_reqs(ws_id, padded, section_spans):
 
     _emit_table("sector", _sector_row)
 
-    # 3. Top Swing Opportunities (12 cols)
+    # 3. Top Swing Opportunities (14 cols: Symbol, Industry, Swing Score, Mom Score, Entry Timing, Chasing Risk, Setup, CMP, Entry Zone, Stop-Loss, Target, R:R, Action / Reason)
     _emit_table("swing", lambda r: [
-        _symbol_badge_from_score(r[2], 80.0, 65.0),
+        _symbol_badge_from_score(r[2], 78.0, 64.0),
         ("eef2f7", "1f4e78", False),
-        _score_style(r[2], 80.0, 65.0, 50.0),
-        SWING_CLASS_COLORS.get(str(r[3]).strip(), INFO_SLATE),
+        _score_style(r[2], 78.0, 64.0, 50.0),
+        _score_style(r[3], 78.0, 62.0, 48.0),
+        _score_style(r[4], 75.0, 62.0, 48.0),
+        CHASING_RISK_COLORS.get(str(r[5]).strip(), NA_STYLE),
+        SWING_CLASS_COLORS.get(str(r[6]).strip(), INFO_SLATE),
         ("f8fafc", "0d1b2a", True),
-        _pos_neg_style(r[5], 8.0, -8.0),
-        _tier_high_good(r[6], 2.0, 1.4, 1.0),
-        _tier_high_good(r[7], 55.0, 40.0, 25.0),
-        (NA_STYLE if _is_na(r[8]) else BLUE_SOFT),
+        (AMBER_SOFT if str(r[8]).startswith("WAIT") else (NA_STYLE if _is_na(r[8]) else BLUE_SOFT)),
         (NA_STYLE if _is_na(r[9]) else RED_ROSE),
         (NA_STYLE if _is_na(r[10]) else GREEN_MINT),
         _tier_high_good(r[11], 2.5, 2.0, 1.5),
+        _action_text_style(r[12]),
     ])
 
-    # 4. Top Long-Term Opportunities (14 cols)
+    # 4. Top Long-Term Opportunities (14 cols: Symbol, Industry, LT Score, Classification, Earn Qual, Bus Health, CMP, Fair Value, MoS %, Valuation, PE, Peer PE, ROCE %, LT Opportunity)
     _emit_table("longterm", lambda r: [
         _symbol_badge_from_score(r[2], 75.0, 62.0),
         ("eef2f7", "1f4e78", False),
         _score_style(r[2], 75.0, 62.0, 48.0),
         LT_CLASS_COLORS.get(str(r[3]).strip(), INFO_SLATE),
+        QUALITY_BADGE_COLORS.get(str(r[4]).strip(), NA_STYLE),
+        QUALITY_BADGE_COLORS.get(str(r[5]).strip(), NA_STYLE),
         ("f8fafc", "0d1b2a", True),
-        _tier_high_good(r[5], 18.0, 10.0, 3.0),
-        _tier_high_good(r[6], 18.0, 10.0, 3.0),
-        _tier_high_good(r[7], 22.0, 14.0, 8.0),
-        _tier_high_good(r[8], 20.0, 14.0, 9.0),
-        _pe_style(r[9], r[10]),
-        (NA_STYLE if _is_na(r[10]) else REF_SLATE),
-        _tier_high_good(r[11], 20.0, 5.0, -10.0),
-        VALUATION_COLORS.get(str(r[12]).strip(), NA_STYLE),
-        CONFIDENCE_COLORS.get(str(r[13]).strip(), NA_STYLE),
+        _fair_value_style(r[7], r[6]),
+        _tier_high_good(r[8], 15.0, 5.0, -10.0),
+        VALUATION_COLORS.get(str(r[9]).strip(), NA_STYLE),
+        _pe_style(r[10], r[11]),
+        (NA_STYLE if _is_na(r[11]) else REF_SLATE),
+        _tier_high_good(r[12], 22.0, 14.0, 8.0),
+        _action_text_style(r[13]),
     ])
 
     # 5. Approaching Breakouts & Consolidation Watch (8 cols)

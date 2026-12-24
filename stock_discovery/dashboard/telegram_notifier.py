@@ -30,31 +30,35 @@ def build_discovery_telegram_message(trading_date, regime_info, swing_results, l
         sec_txt = ", ".join(f"{esc(s['sector_index'])} ({s['ret_1m']:+.1f}%)" for s in top_sec)
         msg += f"<b>🏭 Top Sectors (1M):</b> {sec_txt}\n\n"
 
-    sw_picks = [r for r in (swing_results or []) if r["classification"] != "No Clear Setup"][:top_n]
-    msg += f"<b>⚡ TOP SWING WATCHLIST ({len(sw_picks)})</b>\n"
+    sw_picks = [
+        r for r in (swing_results or [])
+        if r["classification"] in ("Potential Entry", "Early Opportunity", "Watch for Breakout", "Recovery Watch")
+    ][:top_n]
+    msg += f"<b>⚡ TOP SWING SETUPS ({len(sw_picks)})</b>\n"
     if sw_picks:
         for r in sw_picks:
             deliv = f" | Deliv {r['deliv_pct']:.0f}%" if r.get("deliv_pct") is not None else ""
             msg += (
-                f"  • <b>{esc(r['symbol'])}</b> ({r['swing_score']:.0f}/100 | {esc(r['classification'])})\n"
-                f"    CMP ₹{r['cmp']} | RS3M {r.get('rs_nifty500_3m')}%{deliv} | R:R {r.get('rr_ratio')}\n"
+                f"  • <b>{esc(r['symbol'])}</b> (Opp {r['swing_score']:.0f} | Mom {r.get('momentum_score', 'N/A')} | ET {r.get('entry_timing_score', 'N/A')} | {esc(r['classification'])})\n"
+                f"    CMP ₹{r['cmp']} | Risk: {esc(str(r.get('chasing_risk','N/A')))} | R:R {r.get('rr_ratio')}{deliv}\n"
+                f"    <i>{esc(str(r.get('action_reason','')))}</i>\n"
             )
     else:
-        msg += "  <i>No high-conviction swing setups today.</i>\n"
+        msg += "  <i>No low-chasing swing entries today.</i>\n"
     msg += "\n"
 
     lt_picks = [
         r for r in (lt_results or [])
         if (r.get("longterm_score") or 0) >= 65.0
-        and r.get("classification") not in ("Weak / Deteriorating", "Insufficient Data")
+        and r.get("classification") in ("Strong + Attractive", "Strong + Fair", "Improving")
     ][:top_n]
     msg += f"<b>🏛️ TOP LONG-TERM IDEAS ({len(lt_picks)})</b>\n"
     if lt_picks:
         for r in lt_picks:
-            up = f"{r['upside_pct']:+.1f}%" if r.get("upside_pct") is not None else "N/A"
+            mos = f"{r['margin_of_safety_pct']:+.1f}% MoS" if r.get("margin_of_safety_pct") is not None else "N/A"
             msg += (
-                f"  • <b>{esc(r['symbol'])}</b> ({r['longterm_score_display']}/100 | {esc(r['classification'])})\n"
-                f"    CMP ₹{r['cmp']} | Val: {esc(r.get('valuation_verdict','N/A'))} ({up}) | ROE {r.get('roe_3y_avg')}%\n"
+                f"  • <b>{esc(r['symbol'])}</b> (LT {r['longterm_score_display']}/100 | {esc(r['classification'])})\n"
+                f"    CMP ₹{r['cmp']} | {mos} | ROCE {r.get('roce_3y_avg')}%\n"
             )
     else:
         msg += "  <i>No 65+ long-term candidates in current cache.</i>\n"

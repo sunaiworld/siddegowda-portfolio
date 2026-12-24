@@ -45,7 +45,7 @@ OHLCV_BACKFILL_PERIOD = "2y"
 YF_DOWNLOAD_CHUNK_SIZE = 100
 DEFAULT_WORKERS = 4
 
-# Swing Scoring Weights (sum = 100)
+# Momentum Score Weights (sum = 100) — pure trend/RS/volume/breakout strength
 SWING_WEIGHTS = {
     "relative_strength": 25.0,
     "price_trend": 20.0,
@@ -55,13 +55,28 @@ SWING_WEIGHTS = {
     "market_sector_strength": 10.0,
 }
 
-# Long-Term Scoring Weights (sum = 100)
+# Entry Timing Score Weights (sum = 100) — evaluates CMP entry attractiveness
+ENTRY_TIMING_WEIGHTS = {
+    "ma_proximity": 30.0,
+    "rsi_headroom": 20.0,
+    "base_volatility": 20.0,
+    "risk_reward": 20.0,
+    "trend_room": 10.0,
+}
+
+# Overall Swing Opportunity Score Weights (Entry Timing weighted higher than Momentum)
+SWING_OPPORTUNITY_WEIGHTS = {
+    "entry_timing": 0.45,
+    "momentum": 0.40,
+    "risk_reward": 0.15,
+}
+
+# Long-Term Business Quality Score Weights (sum = 100, valuation evaluated separately)
 LONGTERM_WEIGHTS = {
-    "growth": 20.0,
-    "roce_roe": 20.0,
-    "cash_flow": 15.0,
+    "growth": 25.0,
+    "roce_roe": 25.0,
+    "cash_flow": 20.0,
     "balance_sheet": 15.0,
-    "valuation": 15.0,
     "governance": 10.0,
     "industry_prospects": 5.0,
 }

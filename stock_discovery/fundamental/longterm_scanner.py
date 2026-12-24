@@ -1,10 +1,13 @@
 """
-Long-Term Investment Scanner classifying qualifying candidates into:
-  - Quality Compounders
-  - Improving Businesses
-  - Undervalued Quality Companies
-  - Earnings Acceleration
-  - Watchlist / Weak
+Long-Term Investment Scanner separating pure Business Quality from Valuation:
+Adds Earnings Quality, Growth Consistency, Business Health, Margin of Safety %,
+and LT Opportunity, classifying candidates cleanly into:
+  - Strong + Attractive
+  - Strong + Fair
+  - Strong + Expensive
+  - Improving
+  - Deteriorating
+  - Weak
 """
 
 import statistics
@@ -14,74 +17,163 @@ from stock_discovery.fundamental.valuation import compute_sector_peer_medians, e
 from stock_discovery.scoring.longterm_score import compute_longterm_score
 
 
-def classify_longterm_candidate(ratios, val, lt_score):
-    """Deterministic classification for long-term opportunities."""
-    if lt_score is None:
-        return "Insufficient Data"
-
+def assess_earnings_quality(ratios):
     is_fin = ratios.get("business_type") in ("FINANCIAL_LENDER", "FINANCIAL_INSURANCE")
+    if is_fin:
+        roa = ratios.get("roa")
+        yrs = ratios.get("roe_consistent_yrs", 0)
+        if roa is None:
+            return "N/A"
+        if roa >= 1.5 and yrs >= 2:
+            return "Strong"
+        if roa >= 1.0:
+            return "Good"
+        if roa >= 0.6:
+            return "Moderate"
+        return "Weak"
+
+    cfo_pat = ratios.get("cfo_pat_ratio")
+    fcf_pos = ratios.get("fcf_positive")
+    fcf_yrs = ratios.get("fcf_pos_yrs", 0)
+    if cfo_pat is None and fcf_pos is None:
+        return "N/A"
+    if (cfo_pat is not None and cfo_pat >= 0.90) and fcf_pos is True and fcf_yrs >= 2:
+        return "Strong"
+    if (cfo_pat is not None and cfo_pat >= 0.70) and (fcf_pos is not False):
+        return "Good"
+    if (cfo_pat is not None and cfo_pat >= 0.45) or fcf_pos is True:
+        return "Moderate"
+    return "Weak"
+
+
+def assess_growth_consistency(ratios):
     rev_g = ratios.get("rev_cagr_3y")
     pat_g = ratios.get("pat_cagr_3y")
     pat_1y = ratios.get("pat_1y_yoy")
     accel = ratios.get("earnings_accel")
-    roce = ratios.get("roce_3y_avg") or ratios.get("roce")
-    roe = ratios.get("roe_3y_avg") or ratios.get("roe")
+    rev_yrs = ratios.get("rev_growth_yrs", 0)
+    pat_yrs = ratios.get("pat_growth_yrs", 0)
+
+    if rev_g is None and pat_g is None and pat_1y is None:
+        return "N/A"
+    if (pat_1y is not None and pat_1y <= -15.0) or (pat_g is not None and pat_g <= -10.0):
+        return "Declining"
+    if accel is not None and accel >= 8.0 and (pat_1y is not None and pat_1y >= 12.0):
+        return "Accelerating"
+    if (rev_g is not None and rev_g >= 10.0) and (pat_g is not None and pat_g >= 12.0) and (rev_yrs >= 2 or pat_yrs >= 2):
+        return "Consistent"
+    if (rev_g is not None and rev_g >= 5.0) or (pat_g is not None and pat_g >= 5.0):
+        return "Moderate"
+    return "Slowing"
+
+
+def assess_business_health(ratios):
+    is_fin = ratios.get("business_type") in ("FINANCIAL_LENDER", "FINANCIAL_INSURANCE")
     opm_d = ratios.get("opm_delta_pct")
+    if is_fin:
+        roa = ratios.get("roa")
+        roe = ratios.get("roe_3y_avg") or ratios.get("roe")
+        if roa is None and roe is None:
+            return "N/A"
+        if (roa or 0) >= 1.5 and (roe or 0) >= 15.0:
+            return "Fortress"
+        if (roa or 0) >= 1.0 and (roe or 0) >= 11.0:
+            return "Healthy"
+        if (roa or 0) >= 0.6:
+            return "Moderate"
+        return "Weak"
+
     de = ratios.get("debt_eq")
+    ic = ratios.get("interest_coverage")
+    if de is None and ic is None:
+        return "N/A"
+    if (de is None or de <= 0.25) and (ic is None or ic >= 6.0) and (opm_d is None or opm_d > -3.0):
+        return "Fortress"
+    if (de is None or de <= 0.60) and (ic is None or ic >= 3.0):
+        return "Healthy"
+    if (de is not None and de > 1.2) or (ic is not None and ic < 1.5):
+        return "Leveraged" if (de or 0) > 1.2 else "Weak"
+    return "Moderate"
+
+
+def classify_longterm_candidate(
+    ratios, val, lt_score, eq=None, gc=None, bh=None
+):
+    """Deterministic classification matching PART B (6 explicit categories)."""
+    if lt_score is None:
+        return "Insufficient Data"
+
+    eq = eq or assess_earnings_quality(ratios)
+    gc = gc or assess_growth_consistency(ratios)
+    bh = bh or assess_business_health(ratios)
+
+    rev_g = ratios.get("rev_cagr_3y")
+    pat_g = ratios.get("pat_cagr_3y")
+    pat_1y = ratios.get("pat_1y_yoy")
+    accel = ratios.get("earnings_accel")
+    opm_d = ratios.get("opm_delta_pct")
     verdict = val.get("valuation_verdict")
-    upside = val.get("upside_pct")
+    mos = val.get("margin_of_safety_pct")
 
-    strong_returns = (
-        (roe is not None and roe >= 16.0)
-        and (is_fin or (roce is not None and roce >= 16.0))
+    # 1. Deteriorating: earnings shrinking sharply or severe margin + cash-flow breakdown
+    if (
+        (pat_1y is not None and pat_1y <= -15.0)
+        or (pat_g is not None and pat_g <= -10.0)
+        or (opm_d is not None and opm_d <= -4.0 and eq == "Weak")
+    ):
+        return "Deteriorating"
+
+    # Quality gate so low-PE traps with Weak cash conversion or stagnant sales don't rank as Strong
+    strong_business = (
+        lt_score >= 66.0
+        and eq != "Weak"
+        and bh not in ("Weak", "Leveraged")
+        and (rev_g is None or rev_g >= 7.0)
     )
-    solid_balance = is_fin or (de is None or de <= 0.8)
 
-    if lt_score < 45.0 or (pat_g is not None and pat_g < -10.0):
-        return "Weak / Deteriorating"
+    if strong_business:
+        if verdict == "Undervalued" or (mos is not None and mos >= 12.0):
+            return "Strong + Attractive"
+        if verdict == "Expensive" or (mos is not None and mos < -15.0):
+            return "Strong + Expensive"
+        return "Strong + Fair"
 
-    # 1. Undervalued Quality Companies
+    # 2. Improving: fundamentals turning up cleanly
     if (
-        lt_score >= 65.0
-        and strong_returns
-        and solid_balance
-        and (verdict == "Undervalued" or (upside is not None and upside >= 15.0))
+        lt_score >= 54.0
+        and eq != "Weak"
+        and (
+            (accel is not None and accel >= 6.0 and (pat_1y is not None and pat_1y >= 10.0))
+            or (opm_d is not None and opm_d >= 1.5 and (pat_1y is None or pat_1y >= 8.0))
+        )
     ):
-        return "Undervalued Quality Companies"
+        return "Improving"
 
-    # 2. Quality Compounders
-    if (
-        lt_score >= 70.0
-        and strong_returns
-        and solid_balance
-        and (rev_g is not None and rev_g >= 10.0)
-        and (pat_g is not None and pat_g >= 12.0)
-    ):
-        return "Quality Compounders"
+    return "Weak"
 
-    # 3. Earnings Acceleration
-    if (
-        lt_score >= 60.0
-        and (accel is not None and accel >= 8.0)
-        and (pat_1y is not None and pat_1y >= 18.0)
-    ):
-        return "Earnings Acceleration"
 
-    # 4. Improving Businesses
-    if (
-        lt_score >= 58.0
-        and ((opm_d is not None and opm_d >= 1.5) or (pat_1y is not None and pat_1y >= 15.0))
-    ):
-        return "Improving Businesses"
-
-    return "Quality Watch" if lt_score >= 60.0 else "Moderate / Neutral"
+def build_lt_opportunity_note(classification, eq, gc, val):
+    mos = val.get("margin_of_safety_pct")
+    mos_txt = f"{mos:+.0f}% MoS" if mos is not None else val.get("valuation_verdict", "N/A")
+    if classification == "Strong + Attractive":
+        return f"RESEARCH – Strong quality ({eq} CF), {mos_txt}"
+    if classification == "Strong + Fair":
+        return f"ACCUMULATE/HOLD – Quality business at fair price ({mos_txt})"
+    if classification == "Strong + Expensive":
+        return f"WATCH – Quality business, stretched valuation ({mos_txt})"
+    if classification == "Improving":
+        return f"MONITOR – Growth/margins improving ({gc}, {mos_txt})"
+    if classification == "Deteriorating":
+        return "AVOID – Earnings or cash conversion deteriorating"
+    if classification == "Insufficient Data":
+        return "WAIT – Incomplete financial history"
+    return "IGNORE – Weak quality/growth metrics"
 
 
 def scan_longterm_universe(universe_records, fund_map, cmp_map, fund_val_map):
     """Runs independent long-term scan across NSE 500 symbols. Returns sorted candidate list."""
     peer_medians = compute_sector_peer_medians(universe_records, fund_map)
 
-    # Sector growth map for Industry Prospects (5 pts)
     sec_rev_buckets = {}
     ratios_by_sym = {}
     for rec in universe_records:
@@ -113,7 +205,12 @@ def scan_longterm_universe(universe_records, fund_map, cmp_map, fund_val_map):
         cmp_v = cmp_map.get(sym)
         val = evaluate_valuation(sym, cmp_v, f, r, rec.get("Industry", ""), peer_medians)
         lt_score, breakdown = compute_longterm_score(r, val, rec.get("Industry", ""), sector_growth_map)
-        classification = classify_longterm_candidate(r, val, lt_score)
+
+        eq = assess_earnings_quality(r)
+        gc = assess_growth_consistency(r)
+        bh = assess_business_health(r)
+        classification = classify_longterm_candidate(r, val, lt_score, eq=eq, gc=gc, bh=bh)
+        lt_opp = build_lt_opportunity_note(classification, eq, gc, val)
 
         results.append({
             "symbol": sym,
@@ -124,6 +221,10 @@ def scan_longterm_universe(universe_records, fund_map, cmp_map, fund_val_map):
             "longterm_score": lt_score if lt_score is not None else -1.0,
             "longterm_score_display": lt_score,
             "classification": classification,
+            "earnings_quality": eq,
+            "growth_consistency": gc,
+            "business_health": bh,
+            "lt_opportunity": lt_opp,
             **r,
             **val,
             **breakdown,
@@ -134,7 +235,10 @@ def scan_longterm_universe(universe_records, fund_map, cmp_map, fund_val_map):
         })
 
     results.sort(
-        key=lambda x: (x["longterm_score"], x.get("upside_pct") if x.get("upside_pct") is not None else -999.0),
+        key=lambda x: (
+            x["longterm_score"],
+            x.get("margin_of_safety_pct") if x.get("margin_of_safety_pct") is not None else -999.0,
+        ),
         reverse=True,
     )
     return results

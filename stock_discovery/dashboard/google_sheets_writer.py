@@ -151,54 +151,59 @@ def write_stock_dashboard(sh, trading_date, regime_info, swing_results, lt_resul
 
     rows.append([""])
     banner_rows.append(len(rows))
-    rows.append([f"TOP SWING OPPORTUNITIES (Top {MAX_DASHBOARD_ROWS})"])
+    rows.append([f"TOP SWING OPPORTUNITIES (Top {MAX_DASHBOARD_ROWS} Actionable Setups — Low/Med Chasing Risk)"])
     hdr_rows.append(len(rows))
-    rows.append(["Symbol", "Industry", "Swing Score", "Setup", "CMP", "RS vs N500 (3M)", "Vol Ratio", "Delivery %", "Entry Zone", "Stop-Loss", "Target", "R:R"])
+    rows.append(["Symbol", "Industry", "Swing Score", "Momentum Score", "Entry Timing", "Chasing Risk", "Setup", "CMP", "Entry Zone", "Stop-Loss", "Target", "R:R", "Action / Reason"])
     s_sw = len(rows)
     top_sw = [
         r for r in swing_results
-        if r["classification"] != "No Clear Setup"
+        if r["classification"] in ("Potential Entry", "Early Opportunity", "Watch for Breakout", "Recovery Watch")
         and not _is_small_cap(r["symbol"], r.get("mcap_cr"), mcap_by_sym)
     ][:MAX_DASHBOARD_ROWS]
     for r in top_sw:
         rows.append([
-            r["symbol"], r["nse_industry"], r["swing_score"], r["classification"],
-            r["cmp"], r["rs_nifty500_3m"], r["vol_ratio_1d_20d"], r["deliv_pct"],
-            r["entry_zone"], r["stop_loss"], r["target"], r["rr_ratio"],
+            r["symbol"], r["nse_industry"], r["swing_score"], r["momentum_score"], r["entry_timing_score"],
+            r["chasing_risk"], r["classification"], r["cmp"],
+            r["entry_zone"], r["stop_loss"], r["target"], r["rr_ratio"], r["action_reason"],
         ])
     spans["swing"] = (s_sw, len(rows))
 
     rows.append([""])
     banner_rows.append(len(rows))
-    rows.append([f"TOP LONG-TERM OPPORTUNITIES (Top {MAX_DASHBOARD_ROWS})"])
+    rows.append([f"TOP LONG-TERM OPPORTUNITIES (Top {MAX_DASHBOARD_ROWS} Quality + Reasonable Valuation)"])
     hdr_rows.append(len(rows))
-    rows.append(["Symbol", "Industry", "LT Score", "Classification", "CMP", "Rev 3Y %", "PAT 3Y %", "ROCE %", "ROE %", "PE", "Peer PE", "Upside %", "Valuation", "Confidence"])
+    rows.append(["Symbol", "Industry", "LT Score", "Classification", "Earnings Quality", "Business Health", "CMP", "Fair Value", "Margin of Safety %", "Valuation", "PE", "Peer PE", "ROCE %", "LT Opportunity"])
     s_lt = len(rows)
-    top_lt = [
-        r for r in lt_results
-        if (r.get("longterm_score") or 0) > 0
-        and r["classification"] not in ("Weak / Deteriorating", "Insufficient Data")
-        and not _is_small_cap(r["symbol"], r.get("mcap_cr"), mcap_by_sym)
-    ][:MAX_DASHBOARD_ROWS]
+    lt_prio = {"Strong + Attractive": 0, "Improving": 1, "Strong + Fair": 2, "Strong + Expensive": 3}
+    top_lt = sorted(
+        [
+            r for r in lt_results
+            if (r.get("longterm_score") or 0) > 0
+            and r["classification"] in lt_prio
+            and not _is_small_cap(r["symbol"], r.get("mcap_cr"), mcap_by_sym)
+        ],
+        key=lambda x: (lt_prio.get(x["classification"], 9), -(x.get("longterm_score") or 0.0)),
+    )[:MAX_DASHBOARD_ROWS]
     for r in top_lt:
         rows.append([
             r["symbol"], r["nse_industry"], r["longterm_score_display"], r["classification"],
-            r["cmp"], r["rev_cagr_3y"], r["pat_cagr_3y"], r["roce_3y_avg"], r["roe_3y_avg"],
-            r["pe"], r["peer_pe"], r["upside_pct"], r["valuation_verdict"], r["fundamental_confidence"],
+            r.get("earnings_quality", "N/A"), r.get("business_health", "N/A"),
+            r["cmp"], r["fair_value"], r.get("margin_of_safety_pct"), r["valuation_verdict"],
+            r["pe"], r["peer_pe"], r["roce_3y_avg"], r.get("lt_opportunity", ""),
         ])
     spans["longterm"] = (s_lt, len(rows))
 
     rows.append([""])
     banner_rows.append(len(rows))
-    rows.append(["APPROACHING BREAKOUTS & CONSOLIDATION WATCH"])
+    rows.append(["WATCHLIST — BREAKOUTS & EXTENDED LEADERS WAITING FOR PULLBACK"])
     hdr_rows.append(len(rows))
     rows.append(["Symbol", "Industry", "Swing Score", "Setup", "CMP", "% from 52W High", "Base Tightness %", "Vol 5D/20D"])
     s_brk = len(rows)
     brk_rows = [
         x for x in swing_results
-        if x["classification"] in ("Breakout Watch", "Consolidation")
+        if x["classification"] in ("Watch for Breakout", "Watch for Pullback")
         and not _is_small_cap(x["symbol"], x.get("mcap_cr"), mcap_by_sym)
-    ][:10]
+    ][:12]
     for r in brk_rows:
         rows.append([r["symbol"], r["nse_industry"], r["swing_score"], r["classification"], r["cmp"], r["pct_from_52w_high"], r["base_tightness_pct"], r["vol_ratio_5d_20d"]])
     spans["breakouts"] = (s_brk, len(rows))
@@ -296,9 +301,10 @@ def _group_large_mid_only(rows, mcap_col_idx, num_cols, row_num_col_idx=0, label
 
 
 def write_swing_scanner(sh, swing_results, mcap_by_sym=None):
-    """Tab 2: Swing Scanner — Large & Mid Cap NSE 500 technical rankings (CMP before Entry Zone)."""
+    """Tab 2: Swing Scanner — 40 cols (Momentum vs Entry Timing separation, Chasing Risk, Action / Reason)."""
     headers = [
-        "Row #", "Symbol", "Industry", "Mkt Cap Cr", "Swing Score", "Classification",
+        "Row #", "Symbol", "Industry", "Mkt Cap Cr", "Swing Score",
+        "Momentum Score", "Entry Timing Score", "Chasing Risk", "Classification", "Action / Reason",
         "1D %", "1M %", "3M %", "RS vs N50 (1M)", "RS vs N500 (3M)", "RS vs Sector (1M)", "Sector Index",
         "% > 20 EMA", "% > 50 EMA", "% > 200 DMA", "% from 52W High", "RSI", "MACD Hist",
         "Vol 1D/20D", "Vol 5D/20D", "Delivery %", "Turnover (Cr)", "ATR %", "Base Tightness %",
@@ -312,7 +318,8 @@ def write_swing_scanner(sh, swing_results, mcap_by_sym=None):
         if mcap_v is None:
             mcap_v = mcap_map.get(r["symbol"])
         raw_rows.append([
-            "", r["symbol"], r["nse_industry"], mcap_v, r["swing_score"], r["classification"],
+            "", r["symbol"], r["nse_industry"], mcap_v, r["swing_score"],
+            r.get("momentum_score"), r.get("entry_timing_score"), r.get("chasing_risk"), r["classification"], r.get("action_reason", ""),
             r["day_chg_pct"], r["return_1m"], r["return_3m"],
             r["rs_nifty50_1m"], r["rs_nifty500_3m"], r["rs_sector_1m"], r["sector_index"],
             r["pct_above_20ema"], r["pct_above_50ema"], r["pct_above_200dma"], r["pct_from_52w_high"],
@@ -327,15 +334,20 @@ def write_swing_scanner(sh, swing_results, mcap_by_sym=None):
         raw_rows, mcap_col_idx=3, num_cols=len(headers), row_num_col_idx=0, label_col_idx=1
     )
     rows = [headers] + grouped_rows
-    widths = [48, 105, 120, 75, 70, 140, 55, 55, 55, 75, 75, 75, 115, 65, 65, 70, 75, 50, 60, 65, 65, 65, 70, 55, 70, 65, 125, 65, 65, 55, 60, 60, 60, 60, 60, 60]
+    widths = [
+        48, 105, 120, 75, 70, 75, 75, 75, 130, 220,
+        55, 55, 55, 75, 75, 75, 115, 65, 65, 70, 75, 50, 60,
+        65, 65, 65, 70, 55, 70, 65, 135, 65, 65, 55,
+        60, 60, 60, 60, 60, 60,
+    ]
 
     def _style(ws_id, padded):
         reqs = _common_table_reqs(
             ws_id, len(padded), len(headers),
-            curr_cols=(25, 27, 28),
-            pct_cols=(6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 21, 23, 24),
-            num_pats=((0, "0"), (3, "#,##0"), (4, "0.0"), (17, "0.0"), (18, "0.00"), (19, "0.00"), (20, "0.00"), (22, "#,##0.0"), (29, "0.00"), (30, "0.0"), (31, "0.0"), (32, "0.0"), (33, "0.0"), (34, "0.0"), (35, "0.0")),
-            clip_cols=(2, 12, 26),
+            curr_cols=(29, 31, 32),
+            pct_cols=(10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 25, 27, 28),
+            num_pats=((0, "0"), (3, "#,##0"), (4, "0.0"), (5, "0.0"), (6, "0.0"), (21, "0.0"), (22, "0.00"), (23, "0.00"), (24, "0.00"), (26, "#,##0.0"), (33, "0.00"), (34, "0.0"), (35, "0.0"), (36, "0.0"), (37, "0.0"), (38, "0.0"), (39, "0.0")),
+            clip_cols=(2, 9, 16, 30),
         )
         if len(padded) > 1:
             reqs.append({
@@ -354,41 +366,46 @@ def write_swing_scanner(sh, swing_results, mcap_by_sym=None):
 
 
 def write_longterm_scanner(sh, lt_results):
-    """Tab 3: Long Term Scanner — Large & Mid Cap NSE 500 fundamentals (CMP before Fair Value)."""
+    """Tab 3: Long Term Scanner — 40 cols (Quality vs Valuation + Margin of Safety % + LT Opportunity)."""
     headers = [
-        "Row #", "Symbol", "Industry", "Business Type", "LT Score", "Classification", "Mkt Cap Cr",
-        "Rev 3Y CAGR %", "Rev 5Y CAGR %", "EBITDA 3Y %", "PAT 3Y CAGR %", "PAT 1Y YoY %", "Earn Accel %",
+        "Row #", "Symbol", "Industry", "Business Type", "LT Score", "Classification",
+        "Earnings Quality", "Growth Consistency", "Business Health", "LT Opportunity",
+        "Mkt Cap Cr", "Rev 3Y CAGR %", "Rev 5Y CAGR %", "EBITDA 3Y %", "PAT 3Y CAGR %", "PAT 1Y YoY %", "Earn Accel %",
         "ROCE 3Y %", "ROE 3Y %", "ROA %", "OPM %", "OPM Delta", "CFO/PAT", "FCF Positive",
         "Debt/Eq", "Int Cov", "PE", "Peer PE", "P/B", "Peer P/B", "EV/EBITDA",
-        "CMP", "Fair Value", "Upside %", "Valuation", "Promoter %", "Inst %",
+        "CMP", "Fair Value", "Upside %", "Margin of Safety %", "Valuation", "Promoter %", "Inst %",
         "Reporting Period", "Fund Coverage %",
     ]
     raw_rows = []
     for r in lt_results:
         raw_rows.append([
-            "", r["symbol"], r["nse_industry"], r["business_type"], r["longterm_score_display"],
-            r["classification"], r["mcap_cr"],
-            r["rev_cagr_3y"], r["rev_cagr_5y"], r["ebitda_cagr_3y"], r["pat_cagr_3y"], r["pat_1y_yoy"], r["earnings_accel"],
+            "", r["symbol"], r["nse_industry"], r["business_type"], r["longterm_score_display"], r["classification"],
+            r.get("earnings_quality", "N/A"), r.get("growth_consistency", "N/A"), r.get("business_health", "N/A"), r.get("lt_opportunity", ""),
+            r["mcap_cr"], r["rev_cagr_3y"], r["rev_cagr_5y"], r["ebitda_cagr_3y"], r["pat_cagr_3y"], r["pat_1y_yoy"], r["earnings_accel"],
             r["roce_3y_avg"], r["roe_3y_avg"], r["roa"], r["opm_pct"], r["opm_delta_pct"],
             r["cfo_pat_ratio"], ("Yes" if r["fcf_positive"] is True else ("No" if r["fcf_positive"] is False else "N/A")),
             r["debt_eq"], r["interest_coverage"], r["pe"], r["peer_pe"], r["pb"], r["peer_pb"], r["ev_ebitda"],
-            r["cmp"], r["fair_value"], r["upside_pct"], r["valuation_verdict"], r["promoter_holding_pct"], r["institutional_holding_pct"],
-            r["reporting_period"], r["coverage_pct"],
+            r["cmp"], r["fair_value"], r["upside_pct"], r.get("margin_of_safety_pct"), r["valuation_verdict"],
+            r["promoter_holding_pct"], r["institutional_holding_pct"], r["reporting_period"], r["coverage_pct"],
         ])
 
     grouped_rows = _group_large_mid_only(
-        raw_rows, mcap_col_idx=6, num_cols=len(headers), row_num_col_idx=0, label_col_idx=1
+        raw_rows, mcap_col_idx=10, num_cols=len(headers), row_num_col_idx=0, label_col_idx=1
     )
     rows = [headers] + grouped_rows
-    widths = [48, 105, 120, 105, 65, 145, 75, 65, 65, 65, 65, 65, 65, 65, 65, 55, 55, 60, 60, 65, 55, 55, 50, 55, 45, 55, 60, 65, 70, 65, 85, 65, 60, 90, 70]
+    widths = [
+        48, 105, 120, 105, 65, 130, 85, 90, 85, 220,
+        75, 65, 65, 65, 65, 65, 65, 65, 65, 55, 55, 60, 60, 65,
+        55, 55, 50, 55, 45, 55, 60, 65, 70, 65, 75, 85, 65, 60, 90, 70,
+    ]
 
     def _style(ws_id, padded):
         reqs = _common_table_reqs(
             ws_id, len(padded), len(headers),
-            curr_cols=(27, 28),
-            pct_cols=(7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 29, 31, 32, 34),
-            num_pats=((0, "0"), (4, "0.0"), (6, "#,##0"), (18, "0.00"), (20, "0.00"), (21, "0.0"), (22, "0.0"), (23, "0.0"), (24, "0.00"), (25, "0.00"), (26, "0.0")),
-            clip_cols=(2,),
+            curr_cols=(31, 32),
+            pct_cols=(11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 33, 34, 36, 37, 39),
+            num_pats=((0, "0"), (4, "0.0"), (10, "#,##0"), (22, "0.00"), (24, "0.00"), (25, "0.0"), (26, "0.0"), (27, "0.0"), (28, "0.00"), (29, "0.00"), (30, "0.0")),
+            clip_cols=(2, 9),
         )
         if len(padded) > 1:
             reqs.append({
