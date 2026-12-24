@@ -267,9 +267,13 @@ class TestStockDiscovery(unittest.TestCase):
         sig_recs, improving = update_signal_history("2026-08-10", sw, lt, regime, {"TCS": df}, {"IDX:Nifty 50": df}, csv_path=sig_csv)
         self.assertGreaterEqual(len(sig_recs), 2)
 
+        # Include one Small Cap candidate to confirm Small Cap stocks/banner are excluded from Swing & LT Scanners
+        sw_with_small = sw + [{**sw[0], "symbol": "TINYCAP", "mcap_cr": 2000.0}]
+        lt_with_small = lt + [{**lt[0], "symbol": "TINYCAP", "mcap_cr": 2000.0}]
+
         with patch("sheet_writer.batch_update_safe") as mock_batch:
             write_all_discovery_tabs(
-                sh, "2026-12-22", regime, sw, lt, improving, {}, [], sig_recs,
+                sh, "2026-12-22", regime, sw_with_small, lt_with_small, improving, {}, [], sig_recs,
                 {"universe_count": 500, "price_valid_count": 495, "fund_cached_count": 100, "delivery_count": 495},
             )
 
@@ -279,8 +283,8 @@ class TestStockDiscovery(unittest.TestCase):
         all_reqs = [req for call in mock_batch.call_args_list for req in call[0][1]]
         update_cells_reqs = [r["updateCells"] for r in all_reqs if "updateCells" in r]
         expected_col_widths_by_ws = {
-            sh.sheets["Swing Scanner"].id: 37,
-            sh.sheets["Long Term Scanner"].id: 36,
+            sh.sheets["Swing Scanner"].id: 36,
+            sh.sheets["Long Term Scanner"].id: 35,
             sh.sheets["Stock Research"].id: 30,
             sh.sheets["Signal History"].id: 16,
         }
@@ -297,12 +301,21 @@ class TestStockDiscovery(unittest.TestCase):
         # Stock Dashboard also receives updateCells across its sub-tables
         self.assertGreater(seen_widths.get(sh.sheets["Stock Dashboard"].id, 0), 0)
 
-        # Verify Large/Mid/Small Cap section banners and Row # exist in Swing Scanner & Long Term Scanner
+        # Verify Large/Mid Cap banners only (no Small Cap, no Confidence), CMP ordering, and Row #
+        sw_hdr = sh.sheets["Swing Scanner"].data[0]
+        self.assertEqual(sw_hdr.index("CMP") + 1, sw_hdr.index("Entry Zone"))
+        self.assertNotIn("Confidence", sw_hdr)
+
+        lt_hdr = sh.sheets["Long Term Scanner"].data[0]
+        self.assertEqual(lt_hdr.index("CMP") + 1, lt_hdr.index("Fair Value"))
+        self.assertNotIn("Confidence", lt_hdr)
+
         for tab_name in ("Swing Scanner", "Long Term Scanner"):
             tdata = sh.sheets[tab_name].data
             self.assertEqual(tdata[0][0], "Row #")
             banners = [r[1] for r in tdata[1:] if str(r[1]).startswith(("LARGE CAP", "MID CAP", "SMALL CAP"))]
-            self.assertEqual(len(banners), 3, f"Expected 3 mcap banners in {tab_name}, got {banners}")
+            self.assertEqual(len(banners), 2, f"Expected only Large & Mid Cap banners in {tab_name}, got {banners}")
+            self.assertNotIn("TINYCAP", [r[1] for r in tdata[1:]])
             self.assertEqual([r[0] for r in tdata[1:]], list(range(1, len(tdata))))
 
         # Existing tabs completely untouched

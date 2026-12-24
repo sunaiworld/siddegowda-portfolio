@@ -230,16 +230,60 @@ def write_stock_dashboard(sh, trading_date, regime_info, swing_results, lt_resul
     return _write_tab(sh, "Stock Dashboard", rows, [130, 150, 95, 165, 80, 95, 85, 85, 120, 80, 80, 65, 95, 90], freeze_rows=0, freeze_cols=1, extra_reqs=_dash_style)
 
 
+def _group_large_mid_only(rows, mcap_col_idx, num_cols, row_num_col_idx=0, label_col_idx=1):
+    """
+    Groups stock rows into Large Cap (>= ₹25,000 Cr) and Mid Cap (₹5,000–24,999 Cr)
+    sections only — Small Cap (< ₹5,000 Cr) stocks and banner are intentionally excluded.
+    Appends `OTHER / ETF (Market Cap N/A)` only if uncached rows exist.
+    Assigns sequential 1..N integers to `row[row_num_col_idx]` for 1-click sort restore.
+    """
+    if not rows:
+        return []
+    large, mid, other = [], [], []
+    for r in rows:
+        raw_mcap = r[mcap_col_idx] if (mcap_col_idx is not None and len(r) > mcap_col_idx) else None
+        cat = sheet_formatter.get_mcap_category(raw_mcap)
+        if cat == "Large Cap":
+            large.append(list(r))
+        elif cat == "Mid Cap":
+            mid.append(list(r))
+        elif cat == "Small Cap":
+            continue
+        else:
+            other.append(list(r))
+
+    def _banner(title, count):
+        b = [""] * num_cols
+        unit = "Stock" if count == 1 else "Stocks"
+        lbl_col = label_col_idx if (label_col_idx is not None and 0 <= label_col_idx < num_cols) else 0
+        b[lbl_col] = f"{title} — {count} {unit}"
+        return b
+
+    grouped = []
+    grouped.append(_banner("LARGE CAP (≥ ₹25,000 Cr)", len(large)))
+    grouped.extend(large)
+    grouped.append(_banner("MID CAP (₹5,000–24,999 Cr)", len(mid)))
+    grouped.extend(mid)
+    if other:
+        grouped.append(_banner("OTHER / ETF (Market Cap N/A)", len(other)))
+        grouped.extend(other)
+
+    if row_num_col_idx is not None:
+        for idx, r in enumerate(grouped, start=1):
+            if len(r) > row_num_col_idx:
+                r[row_num_col_idx] = idx
+    return grouped
+
+
 def write_swing_scanner(sh, swing_results, mcap_by_sym=None):
-    """Tab 2: Swing Scanner — full NSE 500 technical rankings grouped Large/Mid/Small Cap."""
+    """Tab 2: Swing Scanner — Large & Mid Cap NSE 500 technical rankings (CMP before Entry Zone)."""
     headers = [
-        "Row #", "Symbol", "Industry", "Mkt Cap Cr", "Swing Score", "Classification", "CMP", "1D %", "1M %", "3M %",
-        "RS vs N50 (1M)", "RS vs N500 (3M)", "RS vs Sector (1M)", "Sector Index",
+        "Row #", "Symbol", "Industry", "Mkt Cap Cr", "Swing Score", "Classification",
+        "1D %", "1M %", "3M %", "RS vs N50 (1M)", "RS vs N500 (3M)", "RS vs Sector (1M)", "Sector Index",
         "% > 20 EMA", "% > 50 EMA", "% > 200 DMA", "% from 52W High", "RSI", "MACD Hist",
         "Vol 1D/20D", "Vol 5D/20D", "Delivery %", "Turnover (Cr)", "ATR %", "Base Tightness %",
-        "Entry Zone", "Stop-Loss", "Target", "R:R",
+        "CMP", "Entry Zone", "Stop-Loss", "Target", "R:R",
         "RS Pts (25)", "Trend Pts (20)", "Vol Pts (20)", "Brk Pts (15)", "Liq Pts (10)", "Mkt/Sec (10)",
-        "Confidence",
     ]
     mcap_map = mcap_by_sym or {}
     raw_rows = []
@@ -248,31 +292,30 @@ def write_swing_scanner(sh, swing_results, mcap_by_sym=None):
         if mcap_v is None:
             mcap_v = mcap_map.get(r["symbol"])
         raw_rows.append([
-            "", r["symbol"], r["nse_industry"], mcap_v, r["swing_score"], r["classification"], r["cmp"],
+            "", r["symbol"], r["nse_industry"], mcap_v, r["swing_score"], r["classification"],
             r["day_chg_pct"], r["return_1m"], r["return_3m"],
             r["rs_nifty50_1m"], r["rs_nifty500_3m"], r["rs_sector_1m"], r["sector_index"],
             r["pct_above_20ema"], r["pct_above_50ema"], r["pct_above_200dma"], r["pct_from_52w_high"],
             r["rsi"], r["macd_hist"],
             r["vol_ratio_1d_20d"], r["vol_ratio_5d_20d"], r["deliv_pct"], r["avg20_turnover_cr"],
             r["atr_pct"], r["base_tightness_pct"],
-            r["entry_zone"], r["stop_loss"], r["target"], r["rr_ratio"],
+            r["cmp"], r["entry_zone"], r["stop_loss"], r["target"], r["rr_ratio"],
             r["rs_score"], r["trend_score"], r["volume_score"], r["breakout_score"], r["liquidity_score"], r["mkt_sector_score"],
-            r["price_confidence"],
         ])
 
-    grouped_rows = sheet_formatter.group_rows_by_mcap_tier(
+    grouped_rows = _group_large_mid_only(
         raw_rows, mcap_col_idx=3, num_cols=len(headers), row_num_col_idx=0, label_col_idx=1
     )
     rows = [headers] + grouped_rows
-    widths = [48, 105, 120, 75, 70, 140, 65, 55, 55, 55, 75, 75, 75, 115, 65, 65, 70, 75, 50, 60, 65, 65, 65, 70, 55, 70, 125, 65, 65, 55, 60, 60, 60, 60, 60, 60, 75]
+    widths = [48, 105, 120, 75, 70, 140, 55, 55, 55, 75, 75, 75, 115, 65, 65, 70, 75, 50, 60, 65, 65, 65, 70, 55, 70, 65, 125, 65, 65, 55, 60, 60, 60, 60, 60, 60]
 
     def _style(ws_id, padded):
         reqs = _common_table_reqs(
             ws_id, len(padded), len(headers),
-            curr_cols=(6, 27, 28),
-            pct_cols=(7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 22, 24, 25),
-            num_pats=((0, "0"), (3, "#,##0"), (4, "0.0"), (18, "0.0"), (19, "0.00"), (20, "0.00"), (21, "0.00"), (23, "#,##0.0"), (29, "0.00"), (30, "0.0"), (31, "0.0"), (32, "0.0"), (33, "0.0"), (34, "0.0"), (35, "0.0")),
-            clip_cols=(2, 13, 26),
+            curr_cols=(25, 27, 28),
+            pct_cols=(6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 21, 23, 24),
+            num_pats=((0, "0"), (3, "#,##0"), (4, "0.0"), (17, "0.0"), (18, "0.00"), (19, "0.00"), (20, "0.00"), (22, "#,##0.0"), (29, "0.00"), (30, "0.0"), (31, "0.0"), (32, "0.0"), (33, "0.0"), (34, "0.0"), (35, "0.0")),
+            clip_cols=(2, 12, 26),
         )
         if len(padded) > 1:
             reqs.append({
@@ -291,40 +334,40 @@ def write_swing_scanner(sh, swing_results, mcap_by_sym=None):
 
 
 def write_longterm_scanner(sh, lt_results):
-    """Tab 3: Long Term Scanner — NSE 500 fundamental rankings grouped Large/Mid/Small Cap."""
+    """Tab 3: Long Term Scanner — Large & Mid Cap NSE 500 fundamentals (CMP before Fair Value)."""
     headers = [
-        "Row #", "Symbol", "Industry", "Business Type", "LT Score", "Classification", "Mkt Cap Cr", "CMP",
+        "Row #", "Symbol", "Industry", "Business Type", "LT Score", "Classification", "Mkt Cap Cr",
         "Rev 3Y CAGR %", "Rev 5Y CAGR %", "EBITDA 3Y %", "PAT 3Y CAGR %", "PAT 1Y YoY %", "Earn Accel %",
         "ROCE 3Y %", "ROE 3Y %", "ROA %", "OPM %", "OPM Delta", "CFO/PAT", "FCF Positive",
         "Debt/Eq", "Int Cov", "PE", "Peer PE", "P/B", "Peer P/B", "EV/EBITDA",
-        "Fair Value", "Upside %", "Valuation", "Promoter %", "Inst %",
-        "Reporting Period", "Fund Coverage %", "Confidence",
+        "CMP", "Fair Value", "Upside %", "Valuation", "Promoter %", "Inst %",
+        "Reporting Period", "Fund Coverage %",
     ]
     raw_rows = []
     for r in lt_results:
         raw_rows.append([
             "", r["symbol"], r["nse_industry"], r["business_type"], r["longterm_score_display"],
-            r["classification"], r["mcap_cr"], r["cmp"],
+            r["classification"], r["mcap_cr"],
             r["rev_cagr_3y"], r["rev_cagr_5y"], r["ebitda_cagr_3y"], r["pat_cagr_3y"], r["pat_1y_yoy"], r["earnings_accel"],
             r["roce_3y_avg"], r["roe_3y_avg"], r["roa"], r["opm_pct"], r["opm_delta_pct"],
             r["cfo_pat_ratio"], ("Yes" if r["fcf_positive"] is True else ("No" if r["fcf_positive"] is False else "N/A")),
             r["debt_eq"], r["interest_coverage"], r["pe"], r["peer_pe"], r["pb"], r["peer_pb"], r["ev_ebitda"],
-            r["fair_value"], r["upside_pct"], r["valuation_verdict"], r["promoter_holding_pct"], r["institutional_holding_pct"],
-            r["reporting_period"], r["coverage_pct"], r["fundamental_confidence"],
+            r["cmp"], r["fair_value"], r["upside_pct"], r["valuation_verdict"], r["promoter_holding_pct"], r["institutional_holding_pct"],
+            r["reporting_period"], r["coverage_pct"],
         ])
 
-    grouped_rows = sheet_formatter.group_rows_by_mcap_tier(
+    grouped_rows = _group_large_mid_only(
         raw_rows, mcap_col_idx=6, num_cols=len(headers), row_num_col_idx=0, label_col_idx=1
     )
     rows = [headers] + grouped_rows
-    widths = [48, 105, 120, 105, 65, 145, 75, 65, 65, 65, 65, 65, 65, 65, 65, 65, 55, 55, 60, 60, 65, 55, 55, 50, 55, 45, 55, 60, 70, 65, 85, 65, 60, 90, 70, 75]
+    widths = [48, 105, 120, 105, 65, 145, 75, 65, 65, 65, 65, 65, 65, 65, 65, 55, 55, 60, 60, 65, 55, 55, 50, 55, 45, 55, 60, 65, 70, 65, 85, 65, 60, 90, 70]
 
     def _style(ws_id, padded):
         reqs = _common_table_reqs(
             ws_id, len(padded), len(headers),
-            curr_cols=(7, 28),
-            pct_cols=(8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 29, 31, 32, 34),
-            num_pats=((0, "0"), (4, "0.0"), (6, "#,##0"), (19, "0.00"), (21, "0.00"), (22, "0.0"), (23, "0.0"), (24, "0.0"), (25, "0.00"), (26, "0.00"), (27, "0.0")),
+            curr_cols=(27, 28),
+            pct_cols=(7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 29, 31, 32, 34),
+            num_pats=((0, "0"), (4, "0.0"), (6, "#,##0"), (18, "0.00"), (20, "0.00"), (21, "0.0"), (22, "0.0"), (23, "0.0"), (24, "0.00"), (25, "0.00"), (26, "0.0")),
             clip_cols=(2,),
         )
         if len(padded) > 1:
