@@ -104,6 +104,10 @@ def run_discovery_pipeline(
     )
     fund_val_map = {s: validate_fundamental_data(s, fund_map.get(s), today_str=td_str) for s in symbols}
     lt_results = scan_longterm_universe(universe, fund_map, cmp_map, fund_val_map)
+    mcap_map = {r["symbol"]: r.get("mcap_cr") for r in lt_results}
+    for sr in swing_results:
+        if sr.get("mcap_cr") is None:
+            sr["mcap_cr"] = mcap_map.get(sr["symbol"])
     log.info(f"[5/8] Long-Term Scanner: {len(lt_results)} scored (cached={fund_stats['cached_available']}/{len(symbols)})")
 
     # 7. Corporate Events & Risk Monitor

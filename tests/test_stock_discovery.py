@@ -279,8 +279,8 @@ class TestStockDiscovery(unittest.TestCase):
         all_reqs = [req for call in mock_batch.call_args_list for req in call[0][1]]
         update_cells_reqs = [r["updateCells"] for r in all_reqs if "updateCells" in r]
         expected_col_widths_by_ws = {
-            sh.sheets["Swing Scanner"].id: 35,
-            sh.sheets["Long Term Scanner"].id: 35,
+            sh.sheets["Swing Scanner"].id: 37,
+            sh.sheets["Long Term Scanner"].id: 36,
             sh.sheets["Stock Research"].id: 30,
             sh.sheets["Signal History"].id: 16,
         }
@@ -296,6 +296,14 @@ class TestStockDiscovery(unittest.TestCase):
             self.assertEqual(seen_widths.get(sid), exp_w)
         # Stock Dashboard also receives updateCells across its sub-tables
         self.assertGreater(seen_widths.get(sh.sheets["Stock Dashboard"].id, 0), 0)
+
+        # Verify Large/Mid/Small Cap section banners and Row # exist in Swing Scanner & Long Term Scanner
+        for tab_name in ("Swing Scanner", "Long Term Scanner"):
+            tdata = sh.sheets[tab_name].data
+            self.assertEqual(tdata[0][0], "Row #")
+            banners = [r[1] for r in tdata[1:] if str(r[1]).startswith(("LARGE CAP", "MID CAP", "SMALL CAP"))]
+            self.assertEqual(len(banners), 3, f"Expected 3 mcap banners in {tab_name}, got {banners}")
+            self.assertEqual([r[0] for r in tdata[1:]], list(range(1, len(tdata))))
 
         # Existing tabs completely untouched
         self.assertEqual(sh.sheets["Portfolio"].data, [["KEEP_PORTFOLIO"]])
