@@ -267,7 +267,7 @@ class TestStockDiscovery(unittest.TestCase):
         sig_recs, improving = update_signal_history("2026-08-10", sw, lt, regime, {"TCS": df}, {"IDX:Nifty 50": df}, csv_path=sig_csv)
         self.assertGreaterEqual(len(sig_recs), 2)
 
-        with patch("sheet_writer.batch_update_safe"):
+        with patch("sheet_writer.batch_update_safe") as mock_batch:
             write_all_discovery_tabs(
                 sh, "2026-12-22", regime, sw, lt, improving, {}, [], sig_recs,
                 {"universe_count": 500, "price_valid_count": 495, "fund_cached_count": 100, "delivery_count": 495},
@@ -275,6 +275,28 @@ class TestStockDiscovery(unittest.TestCase):
 
         for tab in DISCOVERY_TABS:
             self.assertIn(tab, sh.sheets)
+        # Verify every new tab emits updateCells coloring covering every single column
+        all_reqs = [req for call in mock_batch.call_args_list for req in call[0][1]]
+        update_cells_reqs = [r["updateCells"] for r in all_reqs if "updateCells" in r]
+        expected_col_widths_by_ws = {
+            sh.sheets["Swing Scanner"].id: 35,
+            sh.sheets["Long Term Scanner"].id: 35,
+            sh.sheets["Stock Research"].id: 30,
+            sh.sheets["Signal History"].id: 16,
+        }
+        seen_widths = {}
+        for uc in update_cells_reqs:
+            sid = uc["range"]["sheetId"]
+            for row_obj in uc["rows"]:
+                seen_widths[sid] = max(seen_widths.get(sid, 0), len(row_obj["values"]))
+                for cell in row_obj["values"]:
+                    self.assertIn("backgroundColor", cell["userEnteredFormat"])
+                    self.assertIn("foregroundColor", cell["userEnteredFormat"]["textFormat"])
+        for sid, exp_w in expected_col_widths_by_ws.items():
+            self.assertEqual(seen_widths.get(sid), exp_w)
+        # Stock Dashboard also receives updateCells across its sub-tables
+        self.assertGreater(seen_widths.get(sh.sheets["Stock Dashboard"].id, 0), 0)
+
         # Existing tabs completely untouched
         self.assertEqual(sh.sheets["Portfolio"].data, [["KEEP_PORTFOLIO"]])
         self.assertEqual(sh.sheets["GITHUB DATA"].data, [["KEEP_GITHUB_DATA"]])

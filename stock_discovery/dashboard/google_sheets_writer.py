@@ -16,6 +16,7 @@ import math
 import sheet_formatter
 import sheet_writer
 from stock_discovery.config import DISCOVERY_TABS, MAX_DASHBOARD_ROWS, MAX_RESEARCH_ROWS
+from stock_discovery.dashboard import sheet_colors
 
 log = logging.getLogger("stock_discovery")
 
@@ -34,7 +35,42 @@ def _clean_table(rows):
     return [[_clean_cell(c) for c in row] for row in rows]
 
 
-def _write_tab(sh, tab_name, all_data, widths, freeze_rows=1, freeze_cols=1, extra_reqs=None):
+def _common_table_reqs(ws_id, num_total_rows, num_cols, curr_cols=(), pct_cols=(), num_pats=(), clip_cols=()):
+    """Shared number, currency, percentage, clip, row-height, and AutoFilter formatting."""
+    reqs = []
+    if num_total_rows > 1:
+        for c in curr_cols:
+            reqs += sheet_formatter.get_currency_format_reqs(ws_id, 1, num_total_rows, c, c + 1)
+        for c in pct_cols:
+            reqs += sheet_formatter.get_percentage_format_reqs(ws_id, 1, num_total_rows, c, c + 1)
+        for c, pat in num_pats:
+            reqs += sheet_formatter.get_number_format_reqs(ws_id, 1, num_total_rows, c, c + 1, pattern=pat)
+        for c in clip_cols:
+            reqs.append({
+                "repeatCell": {
+                    "range": {"sheetId": ws_id, "startRowIndex": 1, "endRowIndex": num_total_rows, "startColumnIndex": c, "endColumnIndex": c + 1},
+                    "cell": {"userEnteredFormat": {"wrapStrategy": "CLIP", "verticalAlignment": "MIDDLE"}},
+                    "fields": "userEnteredFormat.wrapStrategy,userEnteredFormat.verticalAlignment",
+                }
+            })
+        reqs.append({
+            "updateDimensionProperties": {
+                "range": {"sheetId": ws_id, "dimension": "ROWS", "startIndex": 1, "endIndex": num_total_rows},
+                "properties": {"pixelSize": 21},
+                "fields": "pixelSize",
+            }
+        })
+    reqs.append({
+        "setBasicFilter": {
+            "filter": {
+                "range": {"sheetId": ws_id, "startRowIndex": 0, "endRowIndex": num_total_rows, "startColumnIndex": 0, "endColumnIndex": num_cols}
+            }
+        }
+    })
+    return reqs
+
+
+def _write_tab(sh, tab_name, all_data, widths, freeze_rows=1, freeze_cols=1, extra_reqs=None, full_color_grid=False):
     assert tab_name in DISCOVERY_TABS, f"Refusing unauthorized tab write: {tab_name}"
     num_cols = max((len(r) for r in all_data), default=1)
     padded = [list(r) + [""] * (num_cols - len(r)) for r in _clean_table(all_data)]
@@ -48,18 +84,29 @@ def _write_tab(sh, tab_name, all_data, widths, freeze_rows=1, freeze_cols=1, ext
     sheet_writer.batch_update_safe(sh, sheet_formatter.clear_all_formatting_reqs(ws.id))
     sheet_writer.update_sheet_safe(ws, "A1", padded, value_input_option="USER_ENTERED")
 
-    num_data_rows = max(len(padded) - freeze_rows, 0)
+    # Pass 0 to get_structural_format_reqs when full_color_grid=True so we don't emit
+    # 500 redundant zebra repeatCell requests (updateCells colors 100% of data cells).
+    struct_rows = 0 if full_color_grid else max(len(padded) - freeze_rows, 0)
     reqs = [{"clearBasicFilter": {"sheetId": ws.id}}]
     if freeze_rows > 0:
         reqs += sheet_formatter.get_structural_format_reqs(
             ws.id,
-            num_data_rows,
+            struct_rows,
             num_cols,
             widths=widths[:num_cols] if widths else None,
             freeze_rows=freeze_rows,
             freeze_cols=freeze_cols,
             header_row_idx=freeze_rows - 1,
         )
+    elif widths:
+        reqs += [{
+            "updateDimensionProperties": {
+                "range": {"sheetId": ws.id, "dimension": "COLUMNS", "startIndex": i, "endIndex": i + 1},
+                "properties": {"pixelSize": w},
+                "fields": "pixelSize",
+            }
+        } for i, w in enumerate(widths[:num_cols])]
+
     if extra_reqs:
         reqs += extra_reqs(ws.id, padded)
     sheet_writer.batch_update_safe(sh, reqs)
@@ -68,36 +115,42 @@ def _write_tab(sh, tab_name, all_data, widths, freeze_rows=1, freeze_cols=1, ext
 
 
 def write_stock_dashboard(sh, trading_date, regime_info, swing_results, lt_results, improving, events_high, meta_stats):
-    """Tab 1: Stock Dashboard — main executive landing page."""
+    """Tab 1: Stock Dashboard — main executive landing page with full cell coloring."""
     rows = []
     banner_rows = []
     hdr_rows = []
+    spans = {}
 
     rows.append(["PERSONAL STOCK INTELLIGENCE — STOCK DASHBOARD", f"As of: {trading_date}", f"Market Regime: {regime_info.get('regime', 'N/A')}", regime_info.get("swing_guidance", "")])
     banner_rows.append(0)
 
+    hdr_rows.append(len(rows))
     rows.append(["Metric", "Value", "Benchmark / Detail", "Status / Notes"])
-    hdr_rows.append(len(rows) - 1)
+    s_reg = len(rows)
     rows.extend([
         ["Market Regime", regime_info.get("regime"), f"Nifty 50: {regime_info.get('nifty50_cmp')}", f"50 DMA: {regime_info.get('nifty50_dma50')} | 200 DMA: {regime_info.get('nifty50_dma200')}"],
         ["Nifty 50 / Nifty 500 1M", f"{regime_info.get('nifty50_1m_pct')}%" if regime_info.get("nifty50_1m_pct") is not None else "N/A", f"N500 1M: {regime_info.get('nifty500_1m_pct')}%", f"Midcap 1D: {regime_info.get('midcap150_1d_pct')}% | Smallcap 1D: {regime_info.get('smallcap250_1d_pct')}%"],
         ["NSE 500 Breadth", f"A/D {regime_info.get('ad_ratio')}", f"Adv: {regime_info.get('advances')} | Dec: {regime_info.get('declines')}", f"% > 50 EMA: {regime_info.get('pct_above_50dma')}% | % > 200 DMA: {regime_info.get('pct_above_200dma')}%"],
         ["Data Freshness & Coverage", f"Universe: {meta_stats.get('universe_count', 0)}", f"Price Valid: {meta_stats.get('price_valid_count', 0)}", f"Fundamentals Cached: {meta_stats.get('fund_cached_count', 0)} | Bhav Delivery: {meta_stats.get('delivery_count', 0)}"],
     ])
+    spans["regime"] = (s_reg, len(rows))
 
     rows.append([""])
     banner_rows.append(len(rows))
     rows.append(["SECTOR ROTATION LEADERS & LAGGARDS (1M / 3M)"])
     hdr_rows.append(len(rows))
     rows.append(["Sector Index", "1W %", "1M %", "3M %", "1M RS vs Nifty 50"])
+    s_sec = len(rows)
     for sr in (regime_info.get("sector_ranking") or [])[:11]:
         rows.append([sr["sector_index"], sr["ret_1w"], sr["ret_1m"], sr["ret_3m"], sr["rs_vs_nifty50_1m"]])
+    spans["sector"] = (s_sec, len(rows))
 
     rows.append([""])
     banner_rows.append(len(rows))
     rows.append([f"TOP SWING OPPORTUNITIES (Top {MAX_DASHBOARD_ROWS})"])
     hdr_rows.append(len(rows))
     rows.append(["Symbol", "Industry", "Swing Score", "Setup", "CMP", "RS vs N500 (3M)", "Vol Ratio", "Delivery %", "Entry Zone", "Stop-Loss", "Target", "R:R"])
+    s_sw = len(rows)
     top_sw = [r for r in swing_results if r["classification"] != "No Clear Setup"][:MAX_DASHBOARD_ROWS]
     for r in top_sw:
         rows.append([
@@ -105,43 +158,52 @@ def write_stock_dashboard(sh, trading_date, regime_info, swing_results, lt_resul
             r["cmp"], r["rs_nifty500_3m"], r["vol_ratio_1d_20d"], r["deliv_pct"],
             r["entry_zone"], r["stop_loss"], r["target"], r["rr_ratio"],
         ])
+    spans["swing"] = (s_sw, len(rows))
 
     rows.append([""])
     banner_rows.append(len(rows))
     rows.append([f"TOP LONG-TERM OPPORTUNITIES (Top {MAX_DASHBOARD_ROWS})"])
     hdr_rows.append(len(rows))
     rows.append(["Symbol", "Industry", "LT Score", "Classification", "CMP", "Rev 3Y %", "PAT 3Y %", "ROCE %", "ROE %", "PE", "Peer PE", "Upside %", "Valuation", "Confidence"])
-    top_lt = [r for r in lt_results if r["longterm_score"] > 0 and r["classification"] not in ("Weak / Deteriorating", "Insufficient Data")][:MAX_DASHBOARD_ROWS]
+    s_lt = len(rows)
+    top_lt = [r for r in lt_results if (r.get("longterm_score") or 0) > 0 and r["classification"] not in ("Weak / Deteriorating", "Insufficient Data")][:MAX_DASHBOARD_ROWS]
     for r in top_lt:
         rows.append([
             r["symbol"], r["nse_industry"], r["longterm_score_display"], r["classification"],
             r["cmp"], r["rev_cagr_3y"], r["pat_cagr_3y"], r["roce_3y_avg"], r["roe_3y_avg"],
             r["pe"], r["peer_pe"], r["upside_pct"], r["valuation_verdict"], r["fundamental_confidence"],
         ])
+    spans["longterm"] = (s_lt, len(rows))
 
     rows.append([""])
     banner_rows.append(len(rows))
     rows.append(["APPROACHING BREAKOUTS & CONSOLIDATION WATCH"])
     hdr_rows.append(len(rows))
     rows.append(["Symbol", "Industry", "Swing Score", "Setup", "CMP", "% from 52W High", "Base Tightness %", "Vol 5D/20D"])
+    s_brk = len(rows)
     for r in [x for x in swing_results if x["classification"] in ("Breakout Watch", "Consolidation")][:10]:
         rows.append([r["symbol"], r["nse_industry"], r["swing_score"], r["classification"], r["cmp"], r["pct_from_52w_high"], r["base_tightness_pct"], r["vol_ratio_5d_20d"]])
+    spans["breakouts"] = (s_brk, len(rows))
 
     rows.append([""])
     banner_rows.append(len(rows))
     rows.append(["STOCKS WITH IMPROVING SCORES (vs Prior Signal)"])
     hdr_rows.append(len(rows))
     rows.append(["Symbol", "Scanner", "Prev Score", "Current Score", "Delta", "Classification"])
+    s_imp = len(rows)
     for imp in (improving or [])[:10]:
         rows.append([imp["symbol"], imp["scanner"], imp["prev_score"], imp["curr_score"], imp["delta"], imp["classification"]])
+    spans["improving"] = (s_imp, len(rows))
 
     rows.append([""])
     banner_rows.append(len(rows))
     rows.append(["CORPORATE EVENTS & RISK WARNINGS (Confirmed vs Inferred)"])
     hdr_rows.append(len(rows))
     rows.append(["Symbol", "Date", "Event Type", "Verification", "Severity", "Summary"])
+    s_ev = len(rows)
     for ev in (events_high or [])[:20]:
         rows.append([ev["symbol"], ev["date"], ev["event_type"], ev["status"], ev["severity"], ev["summary"]])
+    spans["events"] = (s_ev, len(rows))
 
     def _dash_style(ws_id, padded):
         reqs = []
@@ -162,13 +224,14 @@ def write_stock_dashboard(sh, trading_date, regime_info, swing_results, lt_resul
                     "fields": "userEnteredFormat",
                 }
             })
+        reqs += sheet_colors.build_dashboard_color_reqs(ws_id, padded, spans)
         return reqs
 
     return _write_tab(sh, "Stock Dashboard", rows, [130, 150, 95, 165, 80, 95, 85, 85, 120, 80, 80, 65, 95, 90], freeze_rows=0, freeze_cols=1, extra_reqs=_dash_style)
 
 
 def write_swing_scanner(sh, swing_results):
-    """Tab 2: Swing Scanner — full NSE 500 technical rankings & trade plans."""
+    """Tab 2: Swing Scanner — full NSE 500 technical rankings & trade plans (all 35 cols colored)."""
     headers = [
         "Symbol", "Industry", "Swing Score", "Classification", "CMP", "1D %", "1M %", "3M %",
         "RS vs N50 (1M)", "RS vs N500 (3M)", "RS vs Sector (1M)", "Sector Index",
@@ -196,32 +259,22 @@ def write_swing_scanner(sh, swing_results):
     widths = [100, 120, 70, 140, 65, 55, 55, 55, 75, 75, 75, 115, 65, 65, 70, 75, 50, 60, 65, 65, 65, 70, 55, 70, 125, 65, 65, 55, 60, 60, 60, 60, 60, 60, 75]
 
     def _style(ws_id, padded):
-        reqs = []
-        n = len(padded) - 1
-        if n > 0:
-            reqs += sheet_formatter.get_currency_format_reqs(ws_id, 1, len(padded), 4, 5)
-            reqs += sheet_formatter.get_currency_format_reqs(ws_id, 1, len(padded), 25, 27)
-            for c_idx in (5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 20, 22, 23):
-                reqs += sheet_formatter.get_percentage_format_reqs(ws_id, 1, len(padded), c_idx, c_idx + 1)
-            for rn, row in enumerate(padded[1:], start=1):
-                sc = row[2]
-                if isinstance(sc, (int, float)):
-                    bg, fg = ("c6efce", "276221") if sc >= 80 else (("d9ead3", "0b8043") if sc >= 65 else (("fff2cc", "7f4f00") if sc >= 50 else ("fde9d9", "c62828")))
-                    reqs.append(sheet_formatter.color_cell_req(ws_id, rn, 2, bg, fg))
-                cls = str(row[3])
-                if cls == "Breakout Watch":
-                    reqs.append(sheet_formatter.color_cell_req(ws_id, rn, 3, "d9ead3", "0b8043"))
-                elif cls == "Relative Strength Leader":
-                    reqs.append(sheet_formatter.color_cell_req(ws_id, rn, 3, "c6efce", "276221"))
-                elif cls in ("Pullback Opportunity", "Consolidation"):
-                    reqs.append(sheet_formatter.color_cell_req(ws_id, rn, 3, "e8f0fe", "1967d2"))
+        reqs = _common_table_reqs(
+            ws_id, len(padded), len(headers),
+            curr_cols=(4, 25, 26),
+            pct_cols=(5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 20, 22, 23),
+            num_pats=((2, "0.0"), (16, "0.0"), (17, "0.00"), (18, "0.00"), (19, "0.00"), (21, "#,##0.0"), (27, "0.00"), (28, "0.0"), (29, "0.0"), (30, "0.0"), (31, "0.0"), (32, "0.0"), (33, "0.0")),
+            clip_cols=(1, 11, 24),
+        )
+        style_rows = sheet_colors.style_swing_scanner_rows(padded[1:])
+        reqs += sheet_colors.build_update_cells_reqs(ws_id, 1, style_rows)
         return reqs
 
-    return _write_tab(sh, "Swing Scanner", rows, widths, freeze_rows=1, freeze_cols=1, extra_reqs=_style)
+    return _write_tab(sh, "Swing Scanner", rows, widths, freeze_rows=1, freeze_cols=1, extra_reqs=_style, full_color_grid=True)
 
 
 def write_longterm_scanner(sh, lt_results):
-    """Tab 3: Long Term Scanner — NSE 500 fundamental rankings & peer valuation."""
+    """Tab 3: Long Term Scanner — NSE 500 fundamental rankings & peer valuation (all 35 cols colored)."""
     headers = [
         "Symbol", "Industry", "Business Type", "LT Score", "Classification", "Mkt Cap Cr", "CMP",
         "Rev 3Y CAGR %", "Rev 5Y CAGR %", "EBITDA 3Y %", "PAT 3Y CAGR %", "PAT 1Y YoY %", "Earn Accel %",
@@ -246,31 +299,25 @@ def write_longterm_scanner(sh, lt_results):
     widths = [100, 120, 105, 65, 145, 75, 65, 65, 65, 65, 65, 65, 65, 65, 65, 55, 55, 60, 60, 65, 55, 55, 50, 55, 45, 55, 60, 70, 65, 85, 65, 60, 90, 70, 75]
 
     def _style(ws_id, padded):
-        reqs = []
-        if len(padded) > 1:
-            reqs += sheet_formatter.get_currency_format_reqs(ws_id, 1, len(padded), 6, 7)
-            reqs += sheet_formatter.get_currency_format_reqs(ws_id, 1, len(padded), 27, 28)
-            for rn, row in enumerate(padded[1:], start=1):
-                sc = row[3]
-                if isinstance(sc, (int, float)):
-                    bg, fg = ("c6efce", "276221") if sc >= 75 else (("d9ead3", "0b8043") if sc >= 62 else (("fff2cc", "7f4f00") if sc >= 48 else ("fde9d9", "c62828")))
-                    reqs.append(sheet_formatter.color_cell_req(ws_id, rn, 3, bg, fg))
-                vv = str(row[29])
-                if vv == "Undervalued":
-                    reqs.append(sheet_formatter.color_cell_req(ws_id, rn, 29, "d9ead3", "0b8043"))
-                elif vv == "Expensive":
-                    reqs.append(sheet_formatter.color_cell_req(ws_id, rn, 29, "fde9d9", "c62828"))
+        reqs = _common_table_reqs(
+            ws_id, len(padded), len(headers),
+            curr_cols=(6, 27),
+            pct_cols=(7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 28, 30, 31, 33),
+            num_pats=((3, "0.0"), (5, "#,##0"), (18, "0.00"), (20, "0.00"), (21, "0.0"), (22, "0.0"), (23, "0.0"), (24, "0.00"), (25, "0.00"), (26, "0.0")),
+            clip_cols=(1,),
+        )
+        style_rows = sheet_colors.style_longterm_scanner_rows(padded[1:])
+        reqs += sheet_colors.build_update_cells_reqs(ws_id, 1, style_rows)
         return reqs
 
-    return _write_tab(sh, "Long Term Scanner", rows, widths, freeze_rows=1, freeze_cols=1, extra_reqs=_style)
+    return _write_tab(sh, "Long Term Scanner", rows, widths, freeze_rows=1, freeze_cols=1, extra_reqs=_style, full_color_grid=True)
 
 
 def write_stock_research(sh, swing_results, lt_results, events_by_sym):
-    """Tab 4: Stock Research — integrated deep-dive on top shortlisted NSE 500 stocks."""
+    """Tab 4: Stock Research — integrated deep-dive on top shortlisted NSE 500 stocks (all 30 cols colored)."""
     sw_map = {r["symbol"]: r for r in swing_results}
     lt_map = {r["symbol"]: r for r in lt_results}
 
-    # Combine top swing & top long-term candidates
     combined_syms = []
     seen = set()
     for r in swing_results[:45]:
@@ -309,11 +356,24 @@ def write_stock_research(sh, swing_results, lt_results, events_by_sym):
         ])
 
     widths = [100, 150, 120, 75, 65, 65, 130, 65, 140, 75, 65, 120, 65, 65, 55, 60, 60, 60, 60, 55, 60, 50, 55, 70, 65, 85, 220, 90, 70, 70]
-    return _write_tab(sh, "Stock Research", rows, widths, freeze_rows=1, freeze_cols=1)
+
+    def _style(ws_id, padded):
+        reqs = _common_table_reqs(
+            ws_id, len(padded), len(headers),
+            curr_cols=(4, 12, 13, 23),
+            pct_cols=(9, 10, 15, 16, 17, 18, 24),
+            num_pats=((3, "#,##0"), (5, "0.0"), (7, "0.0"), (14, "0.00"), (19, "0.00"), (20, "0.00"), (21, "0.0"), (22, "0.0")),
+            clip_cols=(1, 2, 11, 26),
+        )
+        style_rows = sheet_colors.style_stock_research_rows(padded[1:])
+        reqs += sheet_colors.build_update_cells_reqs(ws_id, 1, style_rows)
+        return reqs
+
+    return _write_tab(sh, "Stock Research", rows, widths, freeze_rows=1, freeze_cols=1, extra_reqs=_style, full_color_grid=True)
 
 
 def write_signal_history(sh, signal_records):
-    """Tab 5: Signal History — append-only log with 5/10/20/30/60/90D outcomes."""
+    """Tab 5: Signal History — append-only log with 5/10/20/30/60/90D outcomes (all 16 cols colored)."""
     from stock_discovery.history.signal_tracking import SIGNAL_FIELDS
 
     rows = [SIGNAL_FIELDS]
@@ -321,7 +381,19 @@ def write_signal_history(sh, signal_records):
         rows.append([rec.get(f, "") for f in SIGNAL_FIELDS])
 
     widths = [90, 100, 80, 145, 65, 75, 95, 75, 70, 70, 70, 70, 70, 70, 85, 85]
-    return _write_tab(sh, "Signal History", rows, widths, freeze_rows=1, freeze_cols=2)
+
+    def _style(ws_id, padded):
+        reqs = _common_table_reqs(
+            ws_id, len(padded), len(SIGNAL_FIELDS),
+            curr_cols=(5,),
+            pct_cols=(8, 9, 10, 11, 12, 13, 14, 15),
+            num_pats=((4, "0.0"), (6, "#,##0.0")),
+        )
+        style_rows = sheet_colors.style_signal_history_rows(padded[1:])
+        reqs += sheet_colors.build_update_cells_reqs(ws_id, 1, style_rows)
+        return reqs
+
+    return _write_tab(sh, "Signal History", rows, widths, freeze_rows=1, freeze_cols=2, extra_reqs=_style, full_color_grid=True)
 
 
 def write_all_discovery_tabs(
