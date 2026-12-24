@@ -270,18 +270,26 @@ class TestStockDiscovery(unittest.TestCase):
         sig_recs, improving = update_signal_history("2026-08-10", sw, lt, regime, {"TCS": df}, {"IDX:Nifty 50": df}, csv_path=sig_csv)
         self.assertGreaterEqual(len(sig_recs), 2)
 
-        # Include one Small Cap candidate to confirm Small Cap stocks/banner are excluded from Swing & LT Scanners
+        # Include one Small Cap candidate to confirm Small Cap stocks/banner are excluded from Dashboard, Swing & LT Scanners
         sw_with_small = sw + [{**sw[0], "symbol": "TINYCAP", "mcap_cr": 2000.0}]
         lt_with_small = lt + [{**lt[0], "symbol": "TINYCAP", "mcap_cr": 2000.0}]
+        imp_with_small = list(improving or []) + [{"symbol": "TINYCAP", "scanner": "Swing", "prev_score": 60, "curr_score": 82, "delta": 22, "classification": "Breakout Watch"}]
+        ev_with_small = [
+            {"symbol": "TCS", "date": "2026-12-22", "event_type": "Results", "status": "Confirmed (NSE)", "severity": "LOW", "summary": "Quarterly results"},
+            {"symbol": "TINYCAP", "date": "2026-12-22", "event_type": "Audit", "status": "Confirmed (NSE)", "severity": "HIGH", "summary": "Small cap alert"},
+        ]
 
         # Pre-seed deprecated Stock Research to confirm cleanup works without touching portfolio tabs
         sh.add_worksheet("Stock Research")
 
         with patch("sheet_writer.batch_update_safe") as mock_batch:
             write_all_discovery_tabs(
-                sh, "2026-12-22", regime, sw_with_small, lt_with_small, improving, {}, [], sig_recs,
+                sh, "2026-12-22", regime, sw_with_small, lt_with_small, imp_with_small, {}, ev_with_small, sig_recs,
                 {"universe_count": 500, "price_valid_count": 495, "fund_cached_count": 100, "delivery_count": 495},
             )
+
+        dash_syms = [r[0] for r in sh.sheets["Stock Dashboard"].data if r]
+        self.assertNotIn("TINYCAP", dash_syms)
 
         for tab in DISCOVERY_TABS:
             self.assertIn(tab, sh.sheets)

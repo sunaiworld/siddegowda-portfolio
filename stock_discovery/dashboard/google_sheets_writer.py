@@ -113,8 +113,13 @@ def _write_tab(sh, tab_name, all_data, widths, freeze_rows=1, freeze_cols=1, ext
     return ws
 
 
-def write_stock_dashboard(sh, trading_date, regime_info, swing_results, lt_results, improving, events_high, meta_stats):
-    """Tab 1: Stock Dashboard — main executive landing page with full cell coloring."""
+def _is_small_cap(sym, row_mcap=None, mcap_by_sym=None):
+    mcap = row_mcap if row_mcap is not None else (mcap_by_sym or {}).get(sym)
+    return sheet_formatter.get_mcap_category(mcap) == "Small Cap"
+
+
+def write_stock_dashboard(sh, trading_date, regime_info, swing_results, lt_results, improving, events_high, meta_stats, mcap_by_sym=None):
+    """Tab 1: Stock Dashboard — main executive landing page (Large & Mid Cap only, full cell coloring)."""
     rows = []
     banner_rows = []
     hdr_rows = []
@@ -150,7 +155,11 @@ def write_stock_dashboard(sh, trading_date, regime_info, swing_results, lt_resul
     hdr_rows.append(len(rows))
     rows.append(["Symbol", "Industry", "Swing Score", "Setup", "CMP", "RS vs N500 (3M)", "Vol Ratio", "Delivery %", "Entry Zone", "Stop-Loss", "Target", "R:R"])
     s_sw = len(rows)
-    top_sw = [r for r in swing_results if r["classification"] != "No Clear Setup"][:MAX_DASHBOARD_ROWS]
+    top_sw = [
+        r for r in swing_results
+        if r["classification"] != "No Clear Setup"
+        and not _is_small_cap(r["symbol"], r.get("mcap_cr"), mcap_by_sym)
+    ][:MAX_DASHBOARD_ROWS]
     for r in top_sw:
         rows.append([
             r["symbol"], r["nse_industry"], r["swing_score"], r["classification"],
@@ -165,7 +174,12 @@ def write_stock_dashboard(sh, trading_date, regime_info, swing_results, lt_resul
     hdr_rows.append(len(rows))
     rows.append(["Symbol", "Industry", "LT Score", "Classification", "CMP", "Rev 3Y %", "PAT 3Y %", "ROCE %", "ROE %", "PE", "Peer PE", "Upside %", "Valuation", "Confidence"])
     s_lt = len(rows)
-    top_lt = [r for r in lt_results if (r.get("longterm_score") or 0) > 0 and r["classification"] not in ("Weak / Deteriorating", "Insufficient Data")][:MAX_DASHBOARD_ROWS]
+    top_lt = [
+        r for r in lt_results
+        if (r.get("longterm_score") or 0) > 0
+        and r["classification"] not in ("Weak / Deteriorating", "Insufficient Data")
+        and not _is_small_cap(r["symbol"], r.get("mcap_cr"), mcap_by_sym)
+    ][:MAX_DASHBOARD_ROWS]
     for r in top_lt:
         rows.append([
             r["symbol"], r["nse_industry"], r["longterm_score_display"], r["classification"],
@@ -180,7 +194,12 @@ def write_stock_dashboard(sh, trading_date, regime_info, swing_results, lt_resul
     hdr_rows.append(len(rows))
     rows.append(["Symbol", "Industry", "Swing Score", "Setup", "CMP", "% from 52W High", "Base Tightness %", "Vol 5D/20D"])
     s_brk = len(rows)
-    for r in [x for x in swing_results if x["classification"] in ("Breakout Watch", "Consolidation")][:10]:
+    brk_rows = [
+        x for x in swing_results
+        if x["classification"] in ("Breakout Watch", "Consolidation")
+        and not _is_small_cap(x["symbol"], x.get("mcap_cr"), mcap_by_sym)
+    ][:10]
+    for r in brk_rows:
         rows.append([r["symbol"], r["nse_industry"], r["swing_score"], r["classification"], r["cmp"], r["pct_from_52w_high"], r["base_tightness_pct"], r["vol_ratio_5d_20d"]])
     spans["breakouts"] = (s_brk, len(rows))
 
@@ -190,7 +209,8 @@ def write_stock_dashboard(sh, trading_date, regime_info, swing_results, lt_resul
     hdr_rows.append(len(rows))
     rows.append(["Symbol", "Scanner", "Prev Score", "Current Score", "Delta", "Classification"])
     s_imp = len(rows)
-    for imp in (improving or [])[:10]:
+    imp_rows = [imp for imp in (improving or []) if not _is_small_cap(imp.get("symbol"), None, mcap_by_sym)][:10]
+    for imp in imp_rows:
         rows.append([imp["symbol"], imp["scanner"], imp["prev_score"], imp["curr_score"], imp["delta"], imp["classification"]])
     spans["improving"] = (s_imp, len(rows))
 
@@ -200,7 +220,8 @@ def write_stock_dashboard(sh, trading_date, regime_info, swing_results, lt_resul
     hdr_rows.append(len(rows))
     rows.append(["Symbol", "Date", "Event Type", "Verification", "Severity", "Summary"])
     s_ev = len(rows)
-    for ev in (events_high or [])[:20]:
+    ev_rows = [ev for ev in (events_high or []) if not _is_small_cap(ev.get("symbol"), None, mcap_by_sym)][:20]
+    for ev in ev_rows:
         rows.append([ev["symbol"], ev["date"], ev["event_type"], ev["status"], ev["severity"], ev["summary"]])
     spans["events"] = (s_ev, len(rows))
 
@@ -414,7 +435,7 @@ def write_all_discovery_tabs(
 ):
     """Writes the 4 Stock Discovery tabs (removing deprecated Stock Research if present) without touching portfolio tabs."""
     mcap_by_sym = {r["symbol"]: r.get("mcap_cr") for r in (lt_results or [])}
-    write_stock_dashboard(sh, trading_date, regime_info, swing_results, lt_results, improving, events_high, meta_stats)
+    write_stock_dashboard(sh, trading_date, regime_info, swing_results, lt_results, improving, events_high, meta_stats, mcap_by_sym=mcap_by_sym)
     write_swing_scanner(sh, swing_results, mcap_by_sym=mcap_by_sym)
     write_longterm_scanner(sh, lt_results)
     write_signal_history(sh, signal_records)
