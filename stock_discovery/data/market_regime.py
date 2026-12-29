@@ -85,12 +85,26 @@ def analyze_market_regime(index_ohlcv_map, indicators_by_sym):
         r1m = _ret_pct(sc, 21)
         r3m = _ret_pct(sc, 63)
         rs_vs_n50_1m = round(r1m - n50_1m, 2) if (r1m is not None and n50_1m is not None) else None
+        rs_vs_n50_3m = round(r3m - n50_3m, 2) if (r3m is not None and n50_3m is not None) else None
+        if rs_vs_n50_1m is not None and rs_vs_n50_1m >= 2.0 and (r1w is None or r1w >= -0.5):
+            sec_trend = "Leading"
+        elif rs_vs_n50_1m is not None and (
+            (rs_vs_n50_1m > 0 and (rs_vs_n50_3m is None or rs_vs_n50_1m > rs_vs_n50_3m / 3.0))
+            or ((r1w or 0) > 1.0 and rs_vs_n50_1m > -1.0)
+        ):
+            sec_trend = "Improving"
+        elif rs_vs_n50_1m is not None and rs_vs_n50_1m <= -1.5 and (r1w is None or r1w < 0.5):
+            sec_trend = "Weakening"
+        else:
+            sec_trend = "Stable"
         seen_sec[nse_name] = {
             "sector_index": nse_name,
             "ret_1w": r1w,
             "ret_1m": r1m,
             "ret_3m": r3m,
             "rs_vs_nifty50_1m": rs_vs_n50_1m,
+            "rs_vs_nifty50_3m": rs_vs_n50_3m,
+            "sector_trend": sec_trend,
         }
     sector_ranking = sorted(
         seen_sec.values(),
@@ -130,16 +144,24 @@ def analyze_market_regime(index_ohlcv_map, indicators_by_sym):
 
     if bull_pts >= 3:
         regime = "Bullish"
+        regime_caution = "Normal"
+        min_actionable_score = 62.0
         swing_guidance = "Trend-following & breakouts favored; normal risk sizing."
     elif bull_pts <= 0 and checks >= 3:
         regime = "Bearish"
-        swing_guidance = "Defensive posture: tighten stops, demand higher RS & volume confirmation."
+        regime_caution = "High"
+        min_actionable_score = 72.0
+        swing_guidance = "Caution: prioritize Low chasing risk, Improving RS, & strong sectors; keep tight stops."
     else:
         regime = "Neutral"
-        swing_guidance = "Selective stock-picking in strong relative-strength sectors only."
+        regime_caution = "Moderate"
+        min_actionable_score = 66.0
+        swing_guidance = "Selective stock-picking in Leading/Improving sectors & pullbacks."
 
     return {
         "regime": regime,
+        "regime_caution": regime_caution,
+        "min_actionable_score": min_actionable_score,
         "swing_guidance": swing_guidance,
         "nifty50_cmp": n50_cmp,
         "nifty50_dma50": n50_dma50,

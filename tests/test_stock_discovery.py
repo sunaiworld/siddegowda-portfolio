@@ -31,13 +31,17 @@ from stock_discovery.data.data_validation import validate_fundamental_data, vali
 from stock_discovery.data.events_monitor import collect_events_and_risks
 from stock_discovery.data.market_regime import analyze_market_regime
 from stock_discovery.fundamental.financial_ratios import classify_business_type, compute_fundamental_ratios
-from stock_discovery.fundamental.longterm_scanner import classify_longterm_candidate, scan_longterm_universe
+from stock_discovery.fundamental.longterm_scanner import (
+    assess_lt_entry_attractiveness,
+    classify_longterm_candidate,
+    scan_longterm_universe,
+)
 from stock_discovery.fundamental.valuation import compute_sector_peer_medians, evaluate_valuation
 from stock_discovery.history.backtester import run_swing_backtest
-from stock_discovery.history.signal_tracking import update_signal_history
+from stock_discovery.history.signal_tracking import summarize_signal_performance, update_signal_history
 from stock_discovery.scoring.swing_score import compute_swing_score
 from stock_discovery.technical.indicators import compute_indicators
-from stock_discovery.technical.relative_strength import compute_relative_strength
+from stock_discovery.technical.relative_strength import classify_rs_trend, compute_relative_strength
 from stock_discovery.technical.swing_scanner import classify_swing_setup, compute_swing_trade_plan, scan_swing_universe
 from stock_discovery.universe.nifty500 import load_point_in_time_universe, parse_nifty500_csv, refresh_nifty500_universe
 
@@ -202,6 +206,8 @@ class TestStockDiscovery(unittest.TestCase):
 
         regime = analyze_market_regime(idx_map, {"LEADER": ind})
         self.assertIn(regime["regime"], ("Bullish", "Neutral", "Bearish"))
+        self.assertIn(regime["regime_caution"], ("Normal", "Moderate", "High"))
+        self.assertIn(regime["sector_ranking"][0]["sector_trend"], ("Leading", "Improving", "Stable", "Weakening"))
 
         dt_str = dates[-1].strftime("%Y-%m-%d")
         pv_map = {s: validate_price_data(s, ohlcv_map[s], target_date_str=dt_str) for s in ohlcv_map}
@@ -212,6 +218,9 @@ class TestStockDiscovery(unittest.TestCase):
         self.assertEqual(by_sym["EXTENDED"]["classification"], "Watch for Pullback")
         self.assertLessEqual(by_sym["EXTENDED"]["swing_score"], 58.0)
         self.assertGreater(by_sym["EXTENDED"]["momentum_score"], by_sym["EXTENDED"]["entry_timing_score"])
+        self.assertIn(by_sym["LEADER"]["rs_trend"], ("Improving", "Stable", "Deteriorating"))
+        self.assertEqual(classify_rs_trend(3.0, 1.0, 2.0, -1.0), "Improving")
+        self.assertEqual(classify_rs_trend(-3.0, -1.0, -2.0, 4.0), "Deteriorating")
 
         self.assertEqual(by_sym["LEADER"]["chasing_risk"], "Low")
         self.assertIn(by_sym["LEADER"]["classification"], ("Potential Entry", "Early Opportunity", "Watch for Breakout"))
@@ -225,7 +234,8 @@ class TestStockDiscovery(unittest.TestCase):
         bt = run_swing_backtest(universe, ohlcv_map, idx_map, step_days=10, min_history_bars=210, report_path=os.path.join(self.tmp, "bt.json"))
         self.assertGreater(bt["eval_dates_count"], 1)
         self.assertIn("score_80_plus", bt)
-        self.assertIn("setup_cohorts", bt)
+        self.assertIn("by_classification", bt)
+        self.assertIn("by_regime", bt)
         self.assertIn("longterm_backtest_limitation", bt)
 
     def test_longterm_bank_vs_nonfinancial_and_events(self):
@@ -298,8 +308,20 @@ class TestStockDiscovery(unittest.TestCase):
         self.assertGreaterEqual(lt_by_sym["GOOD_BANK"]["longterm_score"], 65.0)
         self.assertIn(lt_by_sym["GOOD_BANK"]["classification"], ("Strong + Attractive", "Strong + Fair", "Strong + Expensive"))
         self.assertEqual(lt_by_sym["VALUE_TRAP"]["classification"], "Deteriorating")
+        self.assertEqual(lt_by_sym["VALUE_TRAP"]["lt_entry"], "Avoid")
         self.assertIn("earnings_quality", lt_by_sym["BROKER"])
         self.assertIn("margin_of_safety_pct", lt_by_sym["BROKER"])
+        self.assertIn(lt_by_sym["BROKER"]["own_hist_val"], ("Discount", "In-Line", "Premium", "N/A"))
+        self.assertIn(lt_by_sym["BROKER"]["lt_entry"], ("Attractive", "Reasonable", "Stretched", "Avoid"))
+        self.assertEqual(
+            assess_lt_entry_attractiveness("Strong + Attractive", {"valuation_verdict": "Undervalued", "own_hist_val": "Discount", "margin_of_safety_pct": 18.0}),
+            "Attractive",
+        )
+        self.assertEqual(
+            assess_lt_entry_attractiveness("Strong + Fair", {"valuation_verdict": "Fair", "own_hist_val": "In-Line"}, {"rsi": 78.0, "pct_above_50ema": 16.0}),
+            "Stretched",
+        )
+        self.assertGreater(lt_by_sym["GOOD_BANK"]["lt_opportunity_quality"], lt_by_sym["VALUE_TRAP"]["lt_opportunity_quality"])
 
         evs, high_evs = collect_events_and_risks(
             ["GOOD_BANK", "RISKY"],
@@ -315,18 +337,24 @@ class TestStockDiscovery(unittest.TestCase):
         dates = pd.bdate_range("2026-08-01", periods=30)
         df = pd.DataFrame({"Close": np.linspace(100, 120, 30)}, index=dates)
         regime = {
-            "regime": "Bullish", "swing_guidance": "Follow trend", "nifty50_cmp": 24500,
+            "regime": "Bullish", "regime_caution": "Normal", "swing_guidance": "Follow trend", "nifty50_cmp": 24500,
             "nifty50_dma50": 24000, "nifty50_dma200": 23500, "nifty50_1m_pct": 2.5,
             "nifty500_1m_pct": 2.8, "midcap150_1d_pct": 0.6, "smallcap250_1d_pct": 0.8,
             "ad_ratio": 1.6, "advances": 310, "declines": 190, "pct_above_50dma": 62.0,
-            "pct_above_200dma": 68.0, "sector_ranking": [{"sector_index": "Nifty IT", "ret_1w": 1.5, "ret_1m": 4.2, "ret_3m": 8.5, "rs_vs_nifty50_1m": 1.7}],
+            "pct_above_200dma": 68.0,
+            "sector_ranking": [{
+                "sector_index": "Nifty IT", "ret_1w": 1.5, "ret_1m": 4.2, "ret_3m": 8.5,
+                "rs_vs_nifty50_1m": 1.7, "sector_trend": "Leading",
+            }],
         }
         sw = [{
             "symbol": "TCS", "company": "TCS Ltd", "nse_industry": "Information Technology",
             "swing_score": 82.0, "momentum_score": 78.0, "entry_timing_score": 84.0, "chasing_risk": "Low",
+            "opportunity_quality": 85.0,
             "classification": "Potential Entry", "action_reason": "BUY SETUP – Near 20EMA, R:R 2.5", "cmp": 3900.0,
             "day_chg_pct": 1.8, "return_1m": 6.5, "return_3m": 14.0,
-            "rs_nifty50_1m": 4.0, "rs_nifty500_3m": 10.5, "rs_sector_1m": 2.3, "sector_index": "Nifty IT",
+            "rs_nifty50_1m": 4.0, "rs_nifty500_3m": 10.5, "rs_sector_1m": 2.3, "rs_trend": "Improving",
+            "outperforming_sector": True, "sector_index": "Nifty IT",
             "pct_above_20ema": 2.1, "pct_above_50ema": 4.5, "pct_above_200dma": 10.2, "pct_from_52w_high": -3.0,
             "rsi": 62.0, "macd_hist": 12.0, "vol_ratio_1d_20d": 1.6, "vol_ratio_5d_20d": 1.3,
             "deliv_pct": 56.0, "avg20_turnover_cr": 450.0, "atr_pct": 1.6, "base_tightness_pct": 7.5,
@@ -337,6 +365,7 @@ class TestStockDiscovery(unittest.TestCase):
         lt = [{
             "symbol": "TCS", "company": "TCS Ltd", "nse_industry": "Information Technology",
             "business_type": "NON_FINANCIAL", "longterm_score": 78.0, "longterm_score_display": 78.0,
+            "lt_opportunity_quality": 81.0,
             "classification": "Strong + Fair", "earnings_quality": "Strong", "growth_consistency": "Consistent",
             "business_health": "Fortress", "lt_opportunity": "ACCUMULATE/HOLD – Quality business",
             "mcap_cr": 1400000.0, "cmp": 3900.0,
@@ -345,12 +374,37 @@ class TestStockDiscovery(unittest.TestCase):
             "cfo_pat_ratio": 1.05, "fcf_positive": True, "debt_eq": 0.05, "interest_coverage": 40.0,
             "pe": 28.0, "peer_pe": 30.0, "pb": 12.0, "peer_pb": 10.0, "ev_ebitda": 20.0,
             "fair_value": 4250.0, "upside_pct": 9.0, "margin_of_safety_pct": 8.2, "valuation_verdict": "Fair",
+            "own_hist_val": "Discount", "lt_entry": "Attractive",
             "promoter_holding_pct": 72.0, "institutional_holding_pct": 20.0,
             "reporting_period": "2026-09-30", "coverage_pct": 100.0, "fundamental_confidence": "High",
         }]
 
-        sig_recs, improving = update_signal_history("2026-08-10", sw, lt, regime, {"TCS": df}, {"IDX:Nifty 50": df}, csv_path=sig_csv)
-        self.assertGreaterEqual(len(sig_recs), 2)
+        # Pre-seed a legacy 16-column CSV row to verify backward-compatible migration and return evaluation
+        with open(sig_csv, "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow([
+                "Signal Date", "Symbol", "Scanner", "Classification", "Score", "Signal Price",
+                "Market Regime", "Benchmark (Nifty 50)", "5D Return %", "10D Return %",
+                "20D Return %", "30D Return %", "60D Return %", "90D Return %",
+                "20D Excess vs N50 %", "Notes",
+            ])
+            w.writerow([
+                "2026-08-03", "TCS", "Swing", "Potential Entry", "80.0", "100.0",
+                "Bullish", "100.0", "", "", "", "", "", "", "", "Legacy signal",
+            ])
+
+        sig_recs, improving = update_signal_history(
+            "2026-08-10", sw, lt, regime, {"TCS": df}, {"IDX:Nifty 50": df, "IDX:Nifty 500": df}, csv_path=sig_csv
+        )
+        self.assertGreaterEqual(len(sig_recs), 3)
+        legacy_row = next(r for r in sig_recs if r["Signal Date"] == "2026-08-03" and r["Scanner"] == "Swing")
+        self.assertNotEqual(legacy_row.get("10D Return %", ""), "")
+        self.assertNotEqual(legacy_row.get("20D Return %", ""), "")
+        self.assertNotEqual(legacy_row.get("Max Adverse % (20D)", ""), "")
+        self.assertNotEqual(legacy_row.get("Max Favorable % (20D)", ""), "")
+        sig_perf = summarize_signal_performance(sig_recs)
+        self.assertIn("Potential Entry", sig_perf["by_classification"])
+        self.assertIn("Bullish", sig_perf["by_regime"])
 
         sw_with_small = sw + [{**sw[0], "symbol": "TINYCAP", "mcap_cr": 2000.0}]
         lt_with_small = lt + [{**lt[0], "symbol": "TINYCAP", "mcap_cr": 2000.0}]
@@ -377,9 +431,9 @@ class TestStockDiscovery(unittest.TestCase):
         all_reqs = [req for call in mock_batch.call_args_list for req in call[0][1]]
         update_cells_reqs = [r["updateCells"] for r in all_reqs if "updateCells" in r]
         expected_col_widths_by_ws = {
-            sh.sheets["Swing Scanner"].id: 40,
-            sh.sheets["Long Term Scanner"].id: 40,
-            sh.sheets["Signal History"].id: 16,
+            sh.sheets["Swing Scanner"].id: 41,
+            sh.sheets["Long Term Scanner"].id: 42,
+            sh.sheets["Signal History"].id: 31,
         }
         seen_widths = {}
         for uc in update_cells_reqs:
@@ -395,15 +449,19 @@ class TestStockDiscovery(unittest.TestCase):
 
         sw_hdr = sh.sheets["Swing Scanner"].data[0]
         self.assertEqual(sw_hdr.index("CMP") + 1, sw_hdr.index("Entry Zone"))
-        for col_name in ("Momentum Score", "Entry Timing Score", "Chasing Risk", "Action / Reason"):
+        for col_name in ("Momentum Score", "Entry Timing Score", "Chasing Risk", "RS Trend", "Action / Reason"):
             self.assertIn(col_name, sw_hdr)
         self.assertNotIn("Confidence", sw_hdr)
 
         lt_hdr = sh.sheets["Long Term Scanner"].data[0]
         self.assertEqual(lt_hdr.index("CMP") + 1, lt_hdr.index("Fair Value"))
-        for col_name in ("Earnings Quality", "Growth Consistency", "Business Health", "Margin of Safety %", "LT Opportunity"):
+        for col_name in ("Earnings Quality", "Growth Consistency", "Business Health", "Margin of Safety %", "Own Hist Val", "LT Entry", "LT Opportunity"):
             self.assertIn(col_name, lt_hdr)
         self.assertNotIn("Confidence", lt_hdr)
+
+        dash_titles = [r[0] for r in sh.sheets["Stock Dashboard"].data if r]
+        self.assertTrue(any("DAILY PRIORITY LIST" in str(x) for x in dash_titles))
+        self.assertTrue(any("SIGNAL PERFORMANCE EVALUATION" in str(x) for x in dash_titles))
 
         for tab_name in ("Swing Scanner", "Long Term Scanner"):
             tdata = sh.sheets[tab_name].data

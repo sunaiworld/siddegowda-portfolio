@@ -33,15 +33,16 @@ def build_discovery_telegram_message(trading_date, regime_info, swing_results, l
     sw_picks = [
         r for r in (swing_results or [])
         if r["classification"] in ("Potential Entry", "Early Opportunity", "Watch for Breakout", "Recovery Watch")
+        and r.get("chasing_risk") != "High"
     ][:top_n]
-    msg += f"<b>⚡ TOP SWING SETUPS ({len(sw_picks)})</b>\n"
+    msg += f"<b>⚡ DAILY SWING PRIORITY ({len(sw_picks)})</b>\n"
     if sw_picks:
-        for r in sw_picks:
+        for i, r in enumerate(sw_picks, start=1):
             deliv = f" | Deliv {r['deliv_pct']:.0f}%" if r.get("deliv_pct") is not None else ""
             msg += (
-                f"  • <b>{esc(r['symbol'])}</b> (Opp {r['swing_score']:.0f} | Mom {r.get('momentum_score', 'N/A')} | ET {r.get('entry_timing_score', 'N/A')} | {esc(r['classification'])})\n"
-                f"    CMP ₹{r['cmp']} | Risk: {esc(str(r.get('chasing_risk','N/A')))} | R:R {r.get('rr_ratio')}{deliv}\n"
-                f"    <i>{esc(str(r.get('action_reason','')))}</i>\n"
+                f"  {i}. <b>{esc(r['symbol'])}</b> (Opp {r['swing_score']:.0f} | Mom {r.get('momentum_score', 'N/A')} | ET {r.get('entry_timing_score', 'N/A')} | RS {esc(str(r.get('rs_trend','Stable')))})\n"
+                f"     {esc(r['classification'])} | CMP ₹{r['cmp']} | Entry {esc(str(r.get('entry_zone','WAIT')))} | SL ₹{r.get('stop_loss')} | R:R {r.get('rr_ratio')}{deliv}\n"
+                f"     <i>{esc(str(r.get('action_reason','')))}</i>\n"
             )
     else:
         msg += "  <i>No low-chasing swing entries today.</i>\n"
@@ -52,13 +53,13 @@ def build_discovery_telegram_message(trading_date, regime_info, swing_results, l
         if (r.get("longterm_score") or 0) >= 65.0
         and r.get("classification") in ("Strong + Attractive", "Strong + Fair", "Improving")
     ][:top_n]
-    msg += f"<b>🏛️ TOP LONG-TERM IDEAS ({len(lt_picks)})</b>\n"
+    msg += f"<b>🏛️ DAILY LONG-TERM PRIORITY ({len(lt_picks)})</b>\n"
     if lt_picks:
-        for r in lt_picks:
+        for i, r in enumerate(lt_picks, start=1):
             mos = f"{r['margin_of_safety_pct']:+.1f}% MoS" if r.get("margin_of_safety_pct") is not None else "N/A"
             msg += (
-                f"  • <b>{esc(r['symbol'])}</b> (LT {r['longterm_score_display']}/100 | {esc(r['classification'])})\n"
-                f"    CMP ₹{r['cmp']} | {mos} | ROCE {r.get('roce_3y_avg')}%\n"
+                f"  {i}. <b>{esc(r['symbol'])}</b> (LT {r['longterm_score_display']}/100 | {esc(r['classification'])})\n"
+                f"     CMP ₹{r['cmp']} | {mos} | Entry: {esc(str(r.get('lt_entry','N/A')))} | Health: {esc(str(r.get('business_health','N/A')))}\n"
             )
     else:
         msg += "  <i>No 65+ long-term candidates in current cache.</i>\n"

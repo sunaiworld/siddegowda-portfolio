@@ -170,9 +170,56 @@ def build_lt_opportunity_note(classification, eq, gc, val):
     return "IGNORE – Weak quality/growth metrics"
 
 
-def scan_longterm_universe(universe_records, fund_map, cmp_map, fund_val_map):
-    """Runs independent long-term scan across NSE 500 symbols. Returns sorted candidate list."""
+def assess_lt_entry_attractiveness(classification, val, tech_ind=None):
+    """Separate entry timing / valuation attractiveness from pure business quality."""
+    if classification in ("Deteriorating", "Weak", "Insufficient Data"):
+        return "Avoid"
+    verdict = val.get("valuation_verdict", "N/A")
+    own_hist = val.get("own_hist_val", "N/A")
+    rsi = (tech_ind or {}).get("rsi")
+    p50 = (tech_ind or {}).get("pct_above_50ema")
+
+    if verdict == "Expensive" or (rsi is not None and rsi > 74.0) or (p50 is not None and p50 > 14.0):
+        return "Stretched"
+    if verdict == "Undervalued" and own_hist in ("Discount", "In-Line", "N/A") and (rsi is None or rsi <= 65.0) and (p50 is None or p50 <= 10.0):
+        return "Attractive"
+    return "Reasonable"
+
+
+def _compute_lt_opportunity_quality(lt_score, classification, eq, gc, bh, val, lt_entry):
+    """
+    Ranks Long-Term candidates by opportunity quality: rewards sustainable business quality,
+    strong cash conversion, balance-sheet health, and reasonable/discounted valuation together,
+    while penalizing low-PE deteriorating traps.
+    """
+    if lt_score is None:
+        return -1.0
+    cls_bonus = {
+        "Strong + Attractive": 14.0,
+        "Improving": 8.0,
+        "Strong + Fair": 6.0,
+        "Strong + Expensive": -6.0,
+        "Weak": -25.0,
+        "Deteriorating": -40.0,
+    }.get(classification, 0.0)
+    bh_bonus = 7.0 if bh == "Fortress" else (4.0 if bh == "Healthy" else (-8.0 if bh in ("Leveraged", "Weak") else 0.0))
+    eq_bonus = 7.0 if eq == "Strong" else (4.0 if eq == "Good" else (-14.0 if eq == "Weak" else 0.0))
+    gc_bonus = 5.0 if gc in ("Consistent", "Accelerating") else (-15.0 if gc == "Declining" else 0.0)
+    entry_bonus = 7.0 if lt_entry == "Attractive" else (2.0 if lt_entry == "Reasonable" else (-8.0 if lt_entry == "Stretched" else -25.0))
+    hist_bonus = 4.0 if val.get("own_hist_val") == "Discount" else 0.0
+
+    mos = val.get("margin_of_safety_pct")
+    mos_bonus = 0.0
+    if mos is not None and classification not in ("Deteriorating", "Weak") and eq != "Weak":
+        mos_bonus = max(-5.0, min(10.0, mos / 4.0))
+
+    return round(lt_score + cls_bonus + bh_bonus + eq_bonus + gc_bonus + entry_bonus + hist_bonus + mos_bonus, 2)
+
+
+def scan_longterm_universe(universe_records, fund_map, cmp_map, fund_val_map, indicators_by_sym=None):
+    """Runs independent long-term scan across NSE 500 symbols. Returns Opportunity-Quality sorted list."""
     peer_medians = compute_sector_peer_medians(universe_records, fund_map)
+    inds_map = indicators_by_sym or {}
 
     sec_rev_buckets = {}
     ratios_by_sym = {}
@@ -203,14 +250,20 @@ def scan_longterm_universe(universe_records, fund_map, cmp_map, fund_val_map):
 
         r = ratios_by_sym.get(sym) or compute_fundamental_ratios(f, rec.get("Industry", ""))
         cmp_v = cmp_map.get(sym)
-        val = evaluate_valuation(sym, cmp_v, f, r, rec.get("Industry", ""), peer_medians)
+        tech_ind = inds_map.get(sym, {})
+        val = evaluate_valuation(
+            sym, cmp_v, f, r, rec.get("Industry", ""), peer_medians,
+            median_1y_price=tech_ind.get("median_1y_price"),
+        )
         lt_score, breakdown = compute_longterm_score(r, val, rec.get("Industry", ""), sector_growth_map)
 
         eq = assess_earnings_quality(r)
         gc = assess_growth_consistency(r)
         bh = assess_business_health(r)
         classification = classify_longterm_candidate(r, val, lt_score, eq=eq, gc=gc, bh=bh)
+        lt_entry = assess_lt_entry_attractiveness(classification, val, tech_ind=tech_ind)
         lt_opp = build_lt_opportunity_note(classification, eq, gc, val)
+        opp_quality = _compute_lt_opportunity_quality(lt_score, classification, eq, gc, bh, val, lt_entry)
 
         results.append({
             "symbol": sym,
@@ -220,10 +273,12 @@ def scan_longterm_universe(universe_records, fund_map, cmp_map, fund_val_map):
             "cmp": cmp_v,
             "longterm_score": lt_score if lt_score is not None else -1.0,
             "longterm_score_display": lt_score,
+            "lt_opportunity_quality": opp_quality,
             "classification": classification,
             "earnings_quality": eq,
             "growth_consistency": gc,
             "business_health": bh,
+            "lt_entry": lt_entry,
             "lt_opportunity": lt_opp,
             **r,
             **val,
@@ -236,6 +291,7 @@ def scan_longterm_universe(universe_records, fund_map, cmp_map, fund_val_map):
 
     results.sort(
         key=lambda x: (
+            x["lt_opportunity_quality"],
             x["longterm_score"],
             x.get("margin_of_safety_pct") if x.get("margin_of_safety_pct") is not None else -999.0,
         ),

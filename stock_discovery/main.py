@@ -111,7 +111,9 @@ def run_discovery_pipeline(
         symbols, priority_symbols=prio_syms, max_refresh=eff_refresh, db_path=FUNDAMENTALS_DB_PATH
     )
     fund_val_map = {s: validate_fundamental_data(s, fund_map.get(s), today_str=td_str) for s in symbols}
-    lt_results = scan_longterm_universe(universe, fund_map, cmp_map, fund_val_map)
+    lt_results = scan_longterm_universe(
+        universe, fund_map, cmp_map, fund_val_map, indicators_by_sym=indicators_by_sym
+    )
     mcap_map = {r["symbol"]: r.get("mcap_cr") for r in lt_results}
     for sr in swing_results:
         if sr.get("mcap_cr") is None:

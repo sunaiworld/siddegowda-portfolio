@@ -49,7 +49,7 @@ def compute_sector_peer_medians(universe_records, fund_map):
     return medians
 
 
-def evaluate_valuation(sym, cmp, f, ratios, nse_industry, peer_medians):
+def evaluate_valuation(sym, cmp, f, ratios, nse_industry, peer_medians, median_1y_price=None):
     """
     Blends peer-anchored PE & EV/EBITDA multiples (or ROE-anchored P/B for lenders/insurers)
     to derive Fair Value, Upside %, and Margin of Safety %.
@@ -134,6 +134,21 @@ def evaluate_valuation(sym, cmp, f, ratios, nse_industry, peer_medians):
     elif pe is not None and pe > 0 and peer_pe:
         verdict = "Undervalued" if pe <= peer_pe * 0.85 else ("Fair" if pe <= peer_pe * 1.20 else "Expensive")
 
+    # Valuation vs stock's own 1Y price / forward earnings multiple history
+    own_hist_diff_pct = None
+    own_hist_val = "N/A"
+    if cmp_v and cmp_v > 0 and median_1y_price and median_1y_price > 0:
+        own_hist_diff_pct = round((cmp_v - median_1y_price) / median_1y_price * 100.0, 1)
+        fwd_decompression = bool(pe and fwd_pe and pe > 0 and 0 < fwd_pe <= pe * 0.85)
+        if own_hist_diff_pct <= -8.0 or (fwd_decompression and own_hist_diff_pct <= 5.0):
+            own_hist_val = "Discount"
+        elif own_hist_diff_pct >= 18.0 and not fwd_decompression:
+            own_hist_val = "Premium"
+        else:
+            own_hist_val = "In-Line"
+    elif pe and fwd_pe and pe > 0 and fwd_pe > 0:
+        own_hist_val = "Discount" if fwd_pe <= pe * 0.82 else ("Premium" if fwd_pe >= pe * 1.15 else "In-Line")
+
     return {
         "pe": round(pe, 2) if pe is not None else None,
         "forward_pe": round(fwd_pe, 2) if fwd_pe is not None else None,
@@ -145,5 +160,7 @@ def evaluate_valuation(sym, cmp, f, ratios, nse_industry, peer_medians):
         "fair_value": fair_value,
         "upside_pct": upside_pct,
         "margin_of_safety_pct": margin_of_safety_pct,
+        "own_hist_val": own_hist_val,
+        "own_hist_diff_pct": own_hist_diff_pct,
         "valuation_verdict": verdict,
     }

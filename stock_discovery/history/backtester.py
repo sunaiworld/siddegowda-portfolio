@@ -3,13 +3,11 @@ Lookahead-Free Historical Backtesting Engine for Stock Discovery.
 
 Evaluates historical Swing signals on slices strictly <= `eval_date`:
   - Opportunity Score Buckets: Score 80+, Score 65-79, < 65 baseline
-  - Entry-Timing Setup Cohorts:
-      * actionable_entries: Potential Entry, Early Opportunity, Watch for Breakout
-      * extended_chasing:   Watch for Pullback (High chasing risk / extended rally)
-      * recovery_watch:     Recovery Watch
-      * downtrend:          Downtrend
-  - Horizons: 10D (~2W), 20D (~4W), 40D (~8W) net of realistic Indian delivery friction (0.35% RT)
-  - Benchmark excess return vs Nifty 50 / Nifty 500, hit rate, max 20D drawdown, FP/FN rates
+  - Performance by Classification (`Potential Entry`, `Early Opportunity`, `Watch for Breakout`,
+    `Recovery Watch`, `Watch for Pullback`, `Weak Momentum`, `Downtrend`)
+  - Performance by Market Regime (`Bullish`, `Neutral`, `Bearish`)
+  - Horizons: 10D (~2W), 20D (~4W), 40D (~8W) net of 0.35% round-trip cost
+  - Benchmark excess return vs Nifty 50 / Nifty 500, MAE, MFE, Stop-Loss Hit Rate %, Target Hit Rate %
 """
 
 import json
@@ -42,7 +40,10 @@ def _bucket_stats(trades, cost_pct=BACKTEST_ROUNDTRIP_COST_PCT):
             "avg_20d_excess_n500_pct": None,
             "hit_rate_20d_pct": None,
             "false_positive_rate_pct": None,
-            "avg_max_dd_20d_pct": None,
+            "avg_mae_20d_pct": None,
+            "avg_mfe_20d_pct": None,
+            "sl_hit_rate_20d_pct": None,
+            "target_hit_rate_20d_pct": None,
         }
 
     def _mean(vals):
@@ -54,10 +55,14 @@ def _bucket_stats(trades, cost_pct=BACKTEST_ROUNDTRIP_COST_PCT):
     net_40 = [t["ret_40d"] - cost_pct for t in trades if t["ret_40d"] is not None]
     ex_n50 = [t["ex_n50_20d"] - cost_pct for t in trades if t["ex_n50_20d"] is not None]
     ex_n500 = [t["ex_n500_20d"] - cost_pct for t in trades if t["ex_n500_20d"] is not None]
-    dds = [t["max_dd_20d"] for t in trades if t["max_dd_20d"] is not None]
+    maes = [t["mae_20d"] for t in trades if t["mae_20d"] is not None]
+    mfes = [t["mfe_20d"] for t in trades if t["mfe_20d"] is not None]
+    sl_eval = [t for t in trades if t.get("sl_hit") is not None]
 
     hits = sum(1 for x in net_20 if x > 0)
     fp = sum(1 for x in net_20 if x < -5.0)
+    sl_hits = sum(1 for t in sl_eval if t["sl_hit"])
+    tgt_hits = sum(1 for t in sl_eval if t["target_hit"])
     return {
         "count": len(trades),
         "avg_10d_net_pct": _mean(net_10),
@@ -68,7 +73,10 @@ def _bucket_stats(trades, cost_pct=BACKTEST_ROUNDTRIP_COST_PCT):
         "avg_20d_excess_n500_pct": _mean(ex_n500),
         "hit_rate_20d_pct": round(hits / len(net_20) * 100.0, 1) if net_20 else None,
         "false_positive_rate_pct": round(fp / len(net_20) * 100.0, 1) if net_20 else None,
-        "avg_max_dd_20d_pct": _mean(dds),
+        "avg_mae_20d_pct": _mean(maes),
+        "avg_mfe_20d_pct": _mean(mfes),
+        "sl_hit_rate_20d_pct": round(sl_hits / len(sl_eval) * 100.0, 1) if sl_eval else None,
+        "target_hit_rate_20d_pct": round(tgt_hits / len(sl_eval) * 100.0, 1) if sl_eval else None,
     }
 
 
@@ -82,7 +90,7 @@ def run_swing_backtest(
 ):
     """
     Runs a deterministic, zero-lookahead walk-forward swing backtest across
-    all available OHLCV trading sessions (2W/4W/8W horizons).
+    all available OHLCV trading sessions (2W/4W/8W horizons, MAE/MFE, SL/Target hits).
     """
     n50_df = index_ohlcv_map.get("IDX:Nifty 50")
     n500_df = index_ohlcv_map.get("IDX:Nifty 500")
@@ -99,12 +107,8 @@ def run_swing_backtest(
     bucket_80_plus = []
     bucket_65_79 = []
     bucket_below_65 = []
-    setup_cohorts = {
-        "actionable_entries": [],
-        "extended_chasing": [],
-        "recovery_watch": [],
-        "downtrend": [],
-    }
+    by_classification = {}
+    by_regime = {}
     pit_used_dates = 0
     fallback_dates = 0
 
@@ -154,6 +158,7 @@ def run_swing_backtest(
             day_rows.append((sym, ind, df))
 
         regime_info = analyze_market_regime(idx_slice, eval_inds)
+        regime_lbl = regime_info.get("regime", "Neutral")
 
         for sym, ind, df_full in day_rows:
             rs = compute_relative_strength(ind, ind_map.get(sym, ""), idx_slice)
@@ -174,19 +179,40 @@ def run_swing_backtest(
             c10 = float(df_fut["Close"].iloc[9])
             c20 = float(df_fut["Close"].iloc[19])
             c40 = float(df_fut["Close"].iloc[39]) if len(df_fut) >= 40 else None
-            low_20 = float(df_fut["Low"].iloc[:20].min())
+            lows_20 = df_fut["Low"].iloc[:20]
+            highs_20 = df_fut["High"].iloc[:20]
+            mae_20d = round((float(lows_20.min()) / entry_px - 1.0) * 100.0, 2)
+            mfe_20d = round((float(highs_20.max()) / entry_px - 1.0) * 100.0, 2)
+
+            sl_v = lvl.get("stop_loss")
+            tgt_v = lvl.get("target")
+            sl_hit = tgt_hit = None
+            if sl_v and tgt_v:
+                sl_hit = False
+                tgt_hit = False
+                for lo, hi in zip(lows_20, highs_20):
+                    if float(lo) <= sl_v:
+                        sl_hit = True
+                        break
+                    if float(hi) >= tgt_v:
+                        tgt_hit = True
+                        break
 
             rec = {
                 "date": eval_dt_str,
                 "symbol": sym,
                 "score": score,
                 "setup": setup,
+                "regime": regime_lbl,
                 "ret_10d": round((c10 / entry_px - 1.0) * 100.0, 2),
                 "ret_20d": round((c20 / entry_px - 1.0) * 100.0, 2),
                 "ret_40d": round((c40 / entry_px - 1.0) * 100.0, 2) if c40 is not None else None,
                 "ex_n50_20d": round(((c20 / entry_px - 1.0) * 100.0) - n50_ret_20d, 2),
                 "ex_n500_20d": round(((c20 / entry_px - 1.0) * 100.0) - n500_ret_20d, 2) if n500_ret_20d is not None else None,
-                "max_dd_20d": round((low_20 / entry_px - 1.0) * 100.0, 2),
+                "mae_20d": mae_20d,
+                "mfe_20d": mfe_20d,
+                "sl_hit": sl_hit,
+                "target_hit": tgt_hit,
             }
             if score >= 80.0:
                 bucket_80_plus.append(rec)
@@ -195,14 +221,9 @@ def run_swing_backtest(
             else:
                 bucket_below_65.append(rec)
 
-            if setup in ("Potential Entry", "Early Opportunity", "Watch for Breakout"):
-                setup_cohorts["actionable_entries"].append(rec)
-            elif setup == "Watch for Pullback":
-                setup_cohorts["extended_chasing"].append(rec)
-            elif setup == "Recovery Watch":
-                setup_cohorts["recovery_watch"].append(rec)
-            elif setup == "Downtrend":
-                setup_cohorts["downtrend"].append(rec)
+            by_classification.setdefault(setup, []).append(rec)
+            if score >= 65.0:
+                by_regime.setdefault(regime_lbl, []).append(rec)
 
     fn_count = sum(1 for t in bucket_below_65 if (t["ret_20d"] or 0.0) >= 15.0)
     fn_rate = round(fn_count / len(bucket_below_65) * 100.0, 1) if bucket_below_65 else None
@@ -217,7 +238,8 @@ def run_swing_backtest(
         "score_80_plus": _bucket_stats(bucket_80_plus),
         "score_65_79": _bucket_stats(bucket_65_79),
         "score_below_65_baseline": _bucket_stats(bucket_below_65),
-        "setup_cohorts": {k: _bucket_stats(v) for k, v in setup_cohorts.items()},
+        "by_classification": {k: _bucket_stats(v) for k, v in sorted(by_classification.items())},
+        "by_regime": {k: _bucket_stats(v) for k, v in sorted(by_regime.items())},
         "false_negative_15pct_count": fn_count,
         "false_negative_15pct_rate_pct": fn_rate,
         "longterm_backtest_limitation": (

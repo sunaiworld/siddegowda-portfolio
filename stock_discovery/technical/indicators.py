@@ -42,6 +42,7 @@ def compute_indicators(ohlcv_df):
         return round((cmp_v / p0 - 1.0) * 100.0, 2) if p0 > 0 else None
 
     ret_1w = _ret(5)
+    ret_2w = _ret(10)
     ret_1m = _ret(21)
     ret_3m = _ret(63)
     ret_6m = _ret(126)
@@ -115,6 +116,7 @@ def compute_indicators(ohlcv_df):
     win_252 = close.tail(min(n, 252))
     high52 = round(float(high.tail(min(n, 252)).max()), 2)
     low52 = round(float(low.tail(min(n, 252)).min()), 2)
+    median_1y_price = round(float(win_252.median()), 2) if not win_252.empty else None
     pct_from_52w_high = round((cmp_v - high52) / high52 * 100.0, 2) if high52 > 0 else None
 
     h20 = float(high.tail(20).max())
@@ -139,6 +141,7 @@ def compute_indicators(ohlcv_df):
         "cmp": round(cmp_v, 2),
         "day_chg_pct": day_chg,
         "return_1w": ret_1w,
+        "return_2w": ret_2w,
         "return_1m": ret_1m,
         "return_3m": ret_3m,
         "return_6m": ret_6m,
@@ -164,6 +167,7 @@ def compute_indicators(ohlcv_df):
         "deliv_pct": deliv_pct,
         "high52": high52,
         "low52": low52,
+        "median_1y_price": median_1y_price,
         "pct_from_52w_high": pct_from_52w_high,
         "pullback_from_20d_high_pct": pullback_from_20d_high_pct,
         "base_tightness_pct": base_tightness_pct,

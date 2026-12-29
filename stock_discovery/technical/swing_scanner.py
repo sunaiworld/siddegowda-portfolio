@@ -235,32 +235,74 @@ def compute_swing_trade_plan(ind, classification=None, levels=None):
 
 
 def build_swing_action_reason(classification, ind, rs, chasing_risk, rr_ratio):
-    """Short, office-hour-friendly Action + Reason tag."""
+    """Short, office-hour-friendly Action + Reason tag with RS Trend & early weakness alerts."""
     p20 = ind.get("pct_above_20ema")
     p50 = ind.get("pct_above_50ema")
     bt = ind.get("base_tightness_pct")
     rsi = ind.get("rsi")
     rs3m = rs.get("rs_nifty500_3m")
+    rs_trend = rs.get("rs_trend", "Stable")
 
     if classification == "Potential Entry":
         loc = f"+{p20:.1f}% > 20EMA" if (p20 is not None and p20 >= 0) else "at 20EMA support"
         rr_txt = f", R:R {rr_ratio:.1f}" if rr_ratio else ""
-        return f"BUY SETUP – Strong trend ({loc}){rr_txt}"
+        rs_tag = ", RS improving" if rs_trend == "Improving" else (" [RS fading]" if rs_trend == "Deteriorating" else "")
+        return f"BUY SETUP – Strong trend ({loc}){rr_txt}{rs_tag}"
     if classification == "Early Opportunity":
-        return f"RESEARCH – Momentum improving, low chasing risk (RSI {rsi:.0f})"
+        if rs_trend == "Deteriorating":
+            return f"WATCH – Early RS weakness (RSI {rsi:.0f})"
+        return f"RESEARCH – Momentum improving, {rs_trend.lower()} RS (RSI {rsi:.0f})"
     if classification == "Watch for Pullback":
         ext = f"+{p20:.1f}% > 20EMA" if p20 is not None else f"+{p50:.1f}% > 50EMA"
+        if rs_trend == "Deteriorating":
+            return f"WATCH – Extended ({ext}) & RS losing pace"
         return f"WATCH – Strong trend, extended ({ext})"
     if classification == "Watch for Breakout":
         bt_txt = f"{bt:.1f}% base" if bt is not None else "tight base"
-        return f"MONITOR – Tight {bt_txt}, near breakout level"
+        return f"MONITOR – Tight {bt_txt}, near breakout ({rs_trend} RS)"
     if classification == "Recovery Watch":
-        return f"WATCH – Stabilizing above 20EMA, 1M RS +{rs.get('rs_nifty50_1m', 0):.1f}%"
+        return f"WATCH – Stabilizing above 20EMA, 1M RS {rs.get('rs_nifty50_1m', 0):+.1f}%"
     if classification == "Downtrend":
         return f"AVOID – Below 50/200 DMA (RS 3M {rs3m}%)"
     if classification == "Avoid":
         return f"AVOID – Unfavorable R:R / {chasing_risk} risk"
+    if rs_trend == "Deteriorating":
+        return f"AVOID – Losing momentum, RS deteriorating ({rs3m}%)"
     return "WAIT – Weak/unaligned momentum"
+
+
+def _compute_swing_opportunity_quality(swing_score, classification, chasing_risk, rs, ind, sector_trend, regime):
+    """
+    Ranks Swing setups by overall Opportunity Quality (not just raw score):
+    favors actionable low-chasing setups with Improving RS and Leading/Improving sectors,
+    and applies regime caution in Bearish markets without suppressing strong setups.
+    """
+    tier_bonus = {
+        "Potential Entry": 8.0,
+        "Watch for Breakout": 6.0,
+        "Early Opportunity": 4.0,
+        "Recovery Watch": 1.0,
+        "Watch for Pullback": -12.0,
+        "Weak Momentum": -22.0,
+        "Downtrend": -30.0,
+        "Avoid": -35.0,
+    }.get(classification, 0.0)
+
+    rs_trend = rs.get("rs_trend", "Stable")
+    rs_bonus = 6.0 if rs_trend == "Improving" else (1.0 if rs_trend == "Stable" else -10.0)
+    sec_bonus = 4.0 if sector_trend == "Leading" else (3.0 if sector_trend == "Improving" else (-4.0 if sector_trend == "Weakening" else 0.0))
+    out_sec_bonus = 3.0 if rs.get("outperforming_sector") else 0.0
+
+    regime_adj = 0.0
+    if regime == "Bearish":
+        if chasing_risk == "Low" and rs_trend == "Improving":
+            regime_adj = 4.0
+        elif chasing_risk != "Low":
+            regime_adj = -7.0
+    elif regime == "Neutral" and chasing_risk == "Medium":
+        regime_adj = -2.0
+
+    return round(swing_score + tier_bonus + rs_bonus + sec_bonus + out_sec_bonus + regime_adj, 2)
 
 
 def scan_swing_universe(
@@ -271,8 +313,13 @@ def scan_swing_universe(
     price_val_map,
     fund_deterioration_map=None,
 ):
-    """Runs independent swing scan across NSE 500 symbols. Returns sorted Swing Opportunity list."""
+    """Runs independent swing scan across NSE 500 symbols. Returns Opportunity-Quality sorted list."""
     det_map = fund_deterioration_map or {}
+    sec_trend_map = {
+        s["sector_index"]: s.get("sector_trend", "Stable")
+        for s in (regime_info or {}).get("sector_ranking", [])
+    }
+    regime_lbl = (regime_info or {}).get("regime", "Neutral")
     results = []
     for rec in universe_records:
         sym = rec["Symbol"]
@@ -305,16 +352,22 @@ def scan_swing_universe(
         )
         plan = compute_swing_trade_plan(ind, classification=classification, levels=levels)
         action_reason = build_swing_action_reason(classification, ind, rs, chasing_risk, plan.get("rr_ratio"))
+        sec_trend = sec_trend_map.get(rs.get("sector_index"), "Stable")
+        opp_quality = _compute_swing_opportunity_quality(
+            swing_score, classification, chasing_risk, rs, ind, sec_trend, regime_lbl
+        )
 
         results.append({
             "symbol": sym,
             "company": rec.get("Company Name", ""),
             "nse_industry": rec.get("Industry", ""),
             "swing_score": swing_score,
+            "opportunity_quality": opp_quality,
             "momentum_score": mom_score,
             "entry_timing_score": entry_timing,
             "chasing_risk": chasing_risk,
             "classification": classification,
+            "sector_trend": sec_trend,
             "action_reason": action_reason,
             "rs_score": breakdown["rs_pts"],
             "trend_score": breakdown["trend_pts"],
@@ -329,5 +382,8 @@ def scan_swing_universe(
             "validation_flags": pv.get("anomalies", []),
         })
 
-    results.sort(key=lambda r: (r["swing_score"], r["entry_timing_score"], r.get("momentum_score") or 0.0), reverse=True)
+    results.sort(
+        key=lambda r: (r["opportunity_quality"], r["swing_score"], r["entry_timing_score"]),
+        reverse=True,
+    )
     return results
