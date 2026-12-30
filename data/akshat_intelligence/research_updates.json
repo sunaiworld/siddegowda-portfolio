@@ -1,0 +1,29 @@
+[
+  {
+    "timestamp": "2026-12-30 07:12 UTC",
+    "date": "2026-12-30",
+    "type": "Initial Build",
+    "summary": "Built Akshat Shrivastava Investment Intelligence KB: 47 videos researched, 45 transcripts analysed, 32 principles, 18 dated insights",
+    "details": "Covers latest 2025–2026 videos plus 10 foundational 2021–2025 videos (PE, swing trading, INR/USD, fundamentals, finance rules).",
+    "status": "Completed",
+    "source_ref": "https://www.youtube.com/@AkshatZayn"
+  },
+  {
+    "timestamp": "2026-12-30 07:12 UTC",
+    "date": "2026-12-30",
+    "type": "Unavailable Transcripts",
+    "summary": "2 curated videos returned VideoUnplayable (likely members-only) — explicitly marked Unavailable",
+    "details": "uGkBAgKRpDA (2026-01-31: mid & small cap) and gZqZmVtDXoI (2025-07-24: US stocks guide). Zero content fabricated.",
+    "status": "Logged (Transparent)",
+    "source_ref": "uGkBAgKRpDA, gZqZmVtDXoI"
+  },
+  {
+    "timestamp": "2026-12-30 07:12 UTC",
+    "date": "2026-12-30",
+    "type": "Historical View Evolution",
+    "summary": "Preserved 3 multi-year evolving views instead of overwriting prior positions",
+    "details": "1) Indian IT: 2023 swing -> Apr 2025 exit -> Jul 2026 OCF re-evaluation. 2) Gold: Oct 2025 warning -> Dec 2026 -40% confirmation. 3) US PE: Oct 2026 caution -> Nov 2026 dip buy.",
+    "status": "Completed",
+    "source_ref": "Market Insights tab"
+  }
+]

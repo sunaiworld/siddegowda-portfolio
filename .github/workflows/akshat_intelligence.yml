@@ -1,0 +1,89 @@
+name: Akshat Shrivastava Investment Intelligence
+
+# SCHEDULING:
+# Runs every Sunday at 11:00 UTC (16:30 IST) — completely independent of
+# Portfolio Daily Update (10:45 UTC Mon-Fri) and Stock Discovery (13:30 UTC Mon-Fri).
+on:
+  schedule:
+    - cron: "0 11 * * 0"
+  workflow_dispatch:
+    inputs:
+      check_new:
+        description: "Check @AkshatZayn for newly published videos"
+        required: false
+        default: true
+        type: boolean
+      refresh_market:
+        description: "Refresh live yfinance stock/ETF/FX data"
+        required: false
+        default: true
+        type: boolean
+      push_sheets:
+        description: "Push updated tabs to the Akshat Shrivastava Google Sheet"
+        required: false
+        default: true
+        type: boolean
+      max_new:
+        description: "Max new videos to extract transcripts for per run"
+        required: false
+        default: "10"
+        type: string
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  PYTHONPATH: .
+
+permissions:
+  contents: write
+
+concurrency:
+  group: akshat-intelligence
+  cancel-in-progress: false
+
+jobs:
+  update-research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4.2.2
+
+      - name: Set up Python
+        uses: actions/setup-python@v5.6.0
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies (zero paid APIs)
+        run: |
+          pip install -r requirements.txt
+          pip install "youtube-transcript-api>=1.2.0"
+
+      - name: Run Akshat Shrivastava Research Pipeline
+        env:
+          AKSHAT_SHEET_ID: ${{ secrets.AKSHAT_SHEET_ID || '1wJ_VfRlMrTFTVbRn00v0VyRHGCpPGOhDsEbZVYFpBds' }}
+          GOOGLE_CREDENTIALS_JSON: ${{ secrets.GOOGLE_CREDENTIALS_JSON }}
+        run: |
+          ARGS=""
+          if [ "${{ github.event.inputs.check_new }}" != "false" ]; then ARGS="$ARGS --check-new"; fi
+          if [ "${{ github.event.inputs.refresh_market }}" != "false" ]; then ARGS="$ARGS --refresh-market"; fi
+          if [ "${{ github.event.inputs.push_sheets }}" != "false" ] && [ -n "$GOOGLE_CREDENTIALS_JSON" ]; then
+            ARGS="$ARGS --push-sheets"
+          fi
+          ARGS="$ARGS --max-new ${{ github.event.inputs.max_new || '10' }}"
+          python scripts/run_akshat_intelligence.py $ARGS
+
+      - name: Commit updated knowledge base JSON history
+        run: |
+          if [ -d "data/akshat_intelligence" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add data/akshat_intelligence/*.json 2>/dev/null || true
+            if [ -n "$(git status --porcelain data/akshat_intelligence)" ]; then
+              git commit -m "data(akshat): update video research, market snapshot & audit log [skip ci]"
+              git push origin "HEAD:${{ github.ref_name }}"
+            else
+              echo "No Akshat Intelligence JSON changes to commit."
+            fi
+          fi
