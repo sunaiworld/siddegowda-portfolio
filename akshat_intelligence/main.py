@@ -56,6 +56,7 @@ def run_pipeline(
     dry_run: bool = False,
     max_new_videos: int = 10,
     max_pages: int = 2,
+    multi_expert: bool = False,
 ) -> dict:
     state = load_all_state()
     videos = state["videos"]
@@ -181,6 +182,18 @@ def run_pipeline(
         meta["last_sheet_sync_utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
         save_json(META_JSON, meta)
 
+    # 6. Optional independent Multi-Expert Investment Insights refresh (5 additional creators)
+    multi_res = None
+    if multi_expert:
+        from akshat_intelligence.multi_expert import (
+            discover_new_expert_videos,
+            push_multi_expert_tab,
+        )
+        if check_new:
+            multi_res = discover_new_expert_videos(max_per_creator=3, max_pages=1, dry_run=dry_run)
+        if push_sheets and not dry_run:
+            push_multi_expert_tab(get_spreadsheet_id())
+
     return {
         "new_videos_added": new_vids_added,
         "failed_transcripts": failed_transcripts,
@@ -188,6 +201,7 @@ def run_pipeline(
         "total_principles": len(state["principles"]),
         "stocks_evaluated": len(decisions),
         "etfs_tracked": len(snapshot.get("etfs", [])),
+        "multi_expert": multi_res,
         "dry_run": dry_run,
     }
 
@@ -197,6 +211,7 @@ def main() -> None:
     parser.add_argument("--check-new", action="store_true", help="Check @AkshatZayn for newly published videos")
     parser.add_argument("--refresh-market", action="store_true", help="Refresh live yfinance stock/ETF/FX data")
     parser.add_argument("--push-sheets", action="store_true", help="Write & format all 10 tabs in Google Sheets")
+    parser.add_argument("--multi-expert", action="store_true", help="Also update the Multi-Expert Investment Insights tab (5 additional creators)")
     parser.add_argument("--dry-run", action="store_true", help="Run without saving files or touching Google Sheets")
     parser.add_argument("--max-new", type=int, default=10, help="Max new videos to fetch transcripts for per run")
     parser.add_argument("--max-pages", type=int, default=2, help="YouTube listing pages to scan")
@@ -209,6 +224,7 @@ def main() -> None:
         dry_run=args.dry_run,
         max_new_videos=args.max_new,
         max_pages=args.max_pages,
+        multi_expert=args.multi_expert,
     )
     log.info("Pipeline completed: %s", res)
 

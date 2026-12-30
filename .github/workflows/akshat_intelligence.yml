@@ -28,6 +28,11 @@ on:
         required: false
         default: "10"
         type: string
+      multi_expert:
+        description: "Update Multi-Expert Investment Insights tab (SOIC, Pranjal, Alok, Nooresh, Parimal)"
+        required: false
+        default: true
+        type: boolean
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -72,6 +77,9 @@ jobs:
             ARGS="$ARGS --push-sheets"
           fi
           ARGS="$ARGS --max-new ${{ github.event.inputs.max_new || '10' }}"
+          if [ "${{ github.event.inputs.multi_expert }}" != "false" ]; then
+            ARGS="$ARGS --multi-expert"
+          fi
           python scripts/run_akshat_intelligence.py $ARGS
 
       - name: Commit updated knowledge base JSON history

@@ -1,0 +1,62 @@
+[
+  {
+    "expert": "SOIC (@SOICfinance)",
+    "primary_expertise": "Business quality, competitive moats, operating leverage, sectoral bull runs & relative strength",
+    "philosophy": "Probabilistic quality + growth + sector tailwinds ('TVGB' framework). Blends deep business research with sector/stock relative strength (RS).",
+    "key_principles": "PE = 'Perception-to-Earnings'; operating leverage drives multibaggers (deleverage destroys); RS separates strong vs weak stocks; leaders rotate every bull run; never go 100% blind 'all-in'.",
+    "what_to_learn": "How to analyze unit economics, capacity expansion, management execution, operating leverage, and sector-level RS.",
+    "best_application": "Finding emerging midcap/large-cap compounders & avoiding cyclical traps before consensus catches on.",
+    "handle": "@SOICfinance",
+    "channel_url": "https://www.youtube.com/@SOICfinance",
+    "diff_from_akshat": "Far deeper bottom-up Indian business/annual-report/concall analysis; Akshat leans heavier on global macro, INR/USD, US tech & asset allocation.",
+    "verification_note": "10/10 transcripts analysed (Note: hosted by Ishmohit Arora; prompt referenced Vivek Mashrani)."
+  },
+  {
+    "expert": "Pranjal Kamra (@pranjalkamra)",
+    "primary_expertise": "Value investing, intrinsic value, elimination-first screening, mutual funds & ETF hygiene",
+    "philosophy": "Conservative retail value investing ('Finology' / 'Achhi Wali Investing'). Eliminate poor businesses first to keep only 25–30 high-conviction, reasonably priced compounders.",
+    "key_principles": "'Good AND cheap' over hype; need a reason to eliminate (not buy); buy 'biggest fish in a small pond'; save ~1% fees with index funds in small universes (large/midcap); always check ETF i-NAV.",
+    "what_to_learn": "Filtering noise (5,000 -> 30 stocks), avoiding social-media tips/SME traps, calculating fair value, and choosing index vs active MFs cleanly.",
+    "best_application": "Core long-term wealth building, stock screening discipline, ETF execution & avoiding overhyped IPOs.",
+    "handle": "@pranjalkamra",
+    "channel_url": "https://www.youtube.com/@pranjalkamra",
+    "diff_from_akshat": "Much more conservative, elimination-focused & India-centric (mutual funds/direct Indian stocks); Akshat is more aggressive on US AI/tech & tactical rotation.",
+    "verification_note": "9/10 transcripts analysed (fvyaNVJmSoo hit temporary IpBlocked)."
+  },
+  {
+    "expert": "Alok Jain (@AlokJain)",
+    "primary_expertise": "Systematic momentum investing, relative strength, rotational & absolute momentum, rebalancing",
+    "philosophy": "Rules-based, emotion-free momentum ('Newton's law: body in motion stays in motion'). Valuation does NOT matter if you have a strict exit framework when trend breaks.",
+    "key_principles": "Absolute momentum moves to cash in deep crashes (COVID); rotational momentum ranks top N & rebalances frequently (not 6-month lag); ~50% win rate works via asymmetric winners (+482 vs -40); never quit after 27M dry spells.",
+    "what_to_learn": "How to let winners run without PE fear, cut losers mechanically, tolerate sideways periods, and outperform via systematic rebalancing.",
+    "best_application": "Rule-based momentum sleeve / factor portfolios & disciplined profit/loss management.",
+    "handle": "@AlokJain",
+    "channel_url": "https://www.youtube.com/@AlokJain",
+    "diff_from_akshat": "Polar opposite on PE: Alok says 20x vs 200x PE doesn't matter WITH an exit rule; Akshat rejects buying high-PE hype blindly & buys dips on valuation.",
+    "verification_note": "10/10 English transcripts analysed."
+  },
+  {
+    "expert": "Nooresh Merani (@Nooresh)",
+    "primary_expertise": "Technical analysis, price action, Techno-Funda mid/smallcaps, market-cycle drawdown classification",
+    "philosophy": "Survival-first 'Techno-Funda': fundamentals filter out garbage (margin of safety, avoid permanent capital loss), technicals (breakouts, RS, S/R) time entries & exits.",
+    "key_principles": "Classify dips: Shakeout (5–10% + sharp bounce), Correction (10–25% breaking lows), Crash (>20% major trend shift); track equal-weight vs Nifty 50 breadth; cut leverage & beware MTF/F&O speculation.",
+    "what_to_learn": "Distinguishing healthy shakeouts from true trend reversals, building equal-weight sector indices, and controlling drawdown/leverage risk.",
+    "best_application": "Timing swing entries, reading market breadth/structure & avoiding catching falling knives.",
+    "handle": "@Nooresh",
+    "channel_url": "https://www.youtube.com/@Nooresh",
+    "diff_from_akshat": "More disciplined price-action & breadth/equal-weight confirmation; Akshat relies more on macro narratives + simple 200DMA / channel swings.",
+    "verification_note": "5/9 transcripts analysed (4 older videos IpBlocked/no track) + public NooreshTech/Smallcase framework."
+  },
+  {
+    "expert": "Parimal Ade (@InvestYadnya)",
+    "primary_expertise": "Financial statements, balance sheet / cash flow analysis, banking ratios & sector deep dives",
+    "philosophy": "Simplified, data-driven fundamental investing via Yadnya Investment Academy — empower retail investors to read P&L, Balance Sheet, Cash Flows & banking health without hype.",
+    "key_principles": "Guard against 'valuation trap' (PE contraction wiping out EPS growth); insist sales convert to PAT & free cash flow; judge banks via GNPA/NNPA, NIM, credit-deposit growth & CAR — never non-bank D/E.",
+    "what_to_learn": "Structured reading of financial statements, ratio comparisons (ROA vs ROE vs ROCE), banking-specific KPIs, and sector economics.",
+    "best_application": "Deep-dive financial statement audits & banking/NBFC comparisons before committing capital.",
+    "handle": "@InvestYadnya",
+    "channel_url": "https://www.youtube.com/@InvestYadnya",
+    "diff_from_akshat": "Much more granular accounting/ratio/statement rigor per company; Akshat emphasizes global macro, currency parity & big-picture thesis.",
+    "verification_note": "YouTube transcripts hit temporary IpBlocked (10/10 marked Unavailable) — sourced from verified public investyadnya.in methodology & video titles; NO blocked transcripts fabricated."
+  }
+]

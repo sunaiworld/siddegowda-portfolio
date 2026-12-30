@@ -124,15 +124,20 @@ def fetch_channel_rss(channel_id: str = CHANNEL_ID, timeout: int = 15) -> list[d
         return []
 
 
-def fetch_channel_videos(max_pages: int = 2, timeout: int = 25) -> list[dict[str, str]]:
+def fetch_channel_videos(
+    max_pages: int = 2,
+    timeout: int = 25,
+    channel_url: str = CHANNEL_URL,
+    channel_id: str = CHANNEL_ID,
+) -> list[dict[str, str]]:
     """
-    Fetch recent videos from @AkshatZayn/videos using ytInitialData + Innertube pagination.
+    Fetch recent videos from a YouTube channel using ytInitialData + Innertube pagination.
     Falls back to public RSS feed if the HTML page structure changes or fails.
     """
     all_vids: list[dict[str, str]] = []
     seen: set[str] = set()
     try:
-        r = requests.get(f"{CHANNEL_URL}/videos", headers=HEADERS, timeout=timeout)
+        r = requests.get(f"{channel_url.rstrip('/')}/videos", headers=HEADERS, timeout=timeout)
         r.raise_for_status()
         m = re.search(r"ytInitialData\s*=\s*(\{.+?\})\s*;\s*</script>", r.text, re.DOTALL)
         if not m:
@@ -194,7 +199,7 @@ def fetch_channel_videos(max_pages: int = 2, timeout: int = 25) -> list[dict[str
         log.warning("Channel HTML scrape failed (%s); falling back to RSS", exc)
 
     if not all_vids:
-        return fetch_channel_rss()
+        return fetch_channel_rss(channel_id=channel_id)
     return all_vids
 
 

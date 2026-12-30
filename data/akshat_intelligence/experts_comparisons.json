@@ -1,0 +1,90 @@
+[
+  {
+    "topic": "Valuation & PE Ratios",
+    "akshat": "PE standalone is pointless; use Forward PE vs historical PE, peer ROCE & cash-flow predictability. Avoid 100+ PE hype.",
+    "soic": "Calls PE 'Perception-to-Earnings' — varies by sector (6x vs 55x), liquidity & governance. Pairs with EV/EBITDA & PAT growth.",
+    "pranjal": "Strict value lens: wants 'good AND cheap' with fair-value estimate & margin of safety. Eliminates pricey names ruthlessly.",
+    "alok": "DISAGREES: 20x vs 200x PE doesn't matter IF you have a mechanical exit framework when trend breaks (0QzEFPcIKAE).",
+    "nooresh": "Avoids very high valuations & permanent capital loss; margin of safety > stories (GVZQQaXRkJc).",
+    "parimal": "Warns of 'valuation trap' where PE contraction (40x→20x) wipes out EPS growth; benchmarks vs historical PE/PB.*",
+    "tension": "MAJOR DISAGREEMENT: Alok Jain treats trend exits as a substitute for low PE; Pranjal, Akshat & Parimal demand valuation comfort upfront.",
+    "notes": "*Parimal YouTube transcripts IpBlocked; sourced from public investyadnya.in framework."
+  },
+  {
+    "topic": "Buying Opportunities",
+    "akshat": "Stagger into 15–25% market corrections & quality blue chips below 200DMA when Forward PE compresses (e.g., S&P 16.7x Nov 2026).",
+    "soic": "Buy when good prices meet pessimistic sentiment (breadth <200DMA bottom quartile, Nifty <20x) + emerging PAT growth/RS.",
+    "pranjal": "Hunt 'biggest fish in a small pond' — under-the-radar niche leaders outside Nifty 50 trading near fair value.",
+    "alok": "Buy top-ranked momentum leaders showing relative strength & uptrend — NOT falling knives or cheap laggards.",
+    "nooresh": "Initiate on technical breakouts, high RS, or confirmed oversold zones paired with solid fundamentals.",
+    "parimal": "Accumulate quality businesses with reasonable PE/PB, strong ROCE & healthy balance sheets for 3–5Y holds.*",
+    "tension": "Buy dips/pessimism (Akshat/SOIC/Pranjal) vs Buy strength/breakouts (Alok/Nooresh).",
+    "notes": "Blend both: buy fundamentally strong names when RS turns up after pessimism."
+  },
+  {
+    "topic": "Market Cycles & Drawdowns",
+    "akshat": "Monitors M2 money supply, US rates, FII flows & EPS slowdowns; keeps 20–25% cash (max 30%), opposes 100% cash fear.",
+    "soic": "Studies multi-decade Indian bull runs; bull leaders rotate every cycle; watches 5Y Nifty CAGR mean-reversion (~6.95%).",
+    "pranjal": "Flags structural shifts per cycle (e.g., Indian IT cheap-engineer era ending); urges staying rational over 2Y flat stretches.",
+    "alok": "27M without new high is normal (40–50Y rhythm). Absolute momentum switches to cash only in deep trend crashes (COVID).",
+    "nooresh": "Defines 3 tiers: Shakeout (5–10% + bounce), Correction (10–25% low break), Crash (>20% trend change). Checks equal-weight breadth.",
+    "parimal": "Focuses on fundamental/macro chains (WPI→margins→CPI→RBI); ignores short-term noise for 3–5Y horizons.*",
+    "tension": "High agreement that flat 1.5–2.5Y periods are normal — disagreement on holding cash dynamically vs staying fully invested.",
+    "notes": "SOIC (WuipYcJcChU), Alok (mwaS0RdZU-4), Nooresh (QQ-KxvPnis4)."
+  },
+  {
+    "topic": "Risk Management & Position Sizing",
+    "akshat": "Cap single Indian stock ~5–6%; 20–25% cash buffer; reject '100 minus age'; avoid credit-risk corporate bond platforms.",
+    "soic": "Never go 100% all-in high-beta (30% in -20% lower circuit = -6% in 1 day!); mind asymmetric drawdown math (+400% then -50% = +150%).",
+    "pranjal": "Diversify across 25–30 filtered businesses; avoid celebrity copy-trading, SME IPO hype & bloated fees.",
+    "alok": "Cut losers systematically on monthly/weekly rebalance; cap individual loss size (+482 winner vs -40 loser).",
+    "nooresh": "Survival > ego: zero excessive leverage (warns vs Rs 1.51L Cr MTF & 100–300x crypto F&O); respect key support breaks.",
+    "parimal": "Non-negotiable asset-quality & debt screening (GNPA/NNPA, D/E, cash flow) to avoid permanent capital impairment.*",
+    "tension": "Strong consensus: position sizing, avoiding leverage & cutting permanent-loss risk beat stock picking.",
+    "notes": "Akshat (scBBJpZB2-U), SOIC (S4CUKFcFKQo), Nooresh (3QPWNbAnegQ)."
+  },
+  {
+    "topic": "Long-Term Investing",
+    "akshat": "3–5Y minimum on quality stocks; favors US/AI USD compounders + dynamic profit-booking & capital rotation.",
+    "soic": "Hold structural compounders while operating leverage & sector tailwinds persist; exit if thesis/deleverage breaks.",
+    "pranjal": "Classic patient buy-and-hold on 25–30 elimination-filtered franchises; core passive index for large/midcaps.",
+    "alok": "Stays invested long-term via systematic momentum portfolios — stocks rotate automatically inside a permanent process.",
+    "nooresh": "Combines Techno-Funda for medium-to-long-term trends; holds winners across cycles unless breadth/smallcap model flags extreme froth.",
+    "parimal": "Classic 3–5Y+ fundamental value compounding backed by clean P&L, Balance Sheet, Cash Flow & ROCE.*",
+    "tension": "Buy-and-hold quality franchises (Pranjal/Parimal) vs active rotation (Akshat/Alok).",
+    "notes": "All agree fixed income loses badly to real inflation long term."
+  },
+  {
+    "topic": "Swing Trading & Technicals",
+    "akshat": "Separate bucket: Nifty 50/blue chips below 200DMA or channels with clear target (+11%) & 0% exit load.",
+    "soic": "Uses RS vs benchmark (not RSI alone), 21/30-week MA Stage Analysis & sector RS scans to filter technical strength.",
+    "pranjal": "Not Covered (focuses on long-term fundamental investing, index funds & mutual funds).",
+    "alok": "Systematic momentum rules (50/200DMA gap, 10-week MA, 1.5x ATR) — not discretionary chart-pattern swing trading.",
+    "nooresh": "Core specialty: price action, breakouts, multi-touch S/R, flag consolidations & equal-weight TradingView indices.",
+    "parimal": "Not Covered in verified long-term fundamental focus (explicitly prioritizes fundamentals over technicals).",
+    "tension": "Discretionary S/R & breakouts (Nooresh/Akshat) vs purely rules-based ranking (Alok). Pranjal & Parimal intentionally skip swing.",
+    "notes": "'Not Covered' used strictly where creators don't emphasize the style."
+  },
+  {
+    "topic": "INR vs USD & Global Investing",
+    "akshat": "CORE PILLAR: Always compare returns in USD; INR ~4–5%/yr drop hurts domestic wealth. Advocates US tech/QQQ/VOO hedge.",
+    "soic": "Notes export tailwinds & global political/currency context in PE (China vs India vs US rates).",
+    "pranjal": "Warns to check i-NAV before buying ETFs (crucial for India-listed foreign ETFs). Less focused on offshore LRS stocks.",
+    "alok": "Tracks USD strength, Rupee monthly closes (near 95.7–97 peak) & central-bank rate hikes hurting EM & Gold.",
+    "nooresh": "Not Covered in accessible transcripts.",
+    "parimal": "Covers macro links (crude, USD/INR, RBI) in daily news & sector impact; primarily India-equity focused.*",
+    "tension": "Akshat strongly champions global USD equity allocation; other 5 remain predominantly India-focused with macro/FX awareness.",
+    "notes": "Akshat (9DqxRtsjK7M, zWU3bTHd0t4), Alok (0CYMJ67vyJs, coQ7-qyQyeU)."
+  },
+  {
+    "topic": "ETFs & Mutual Funds",
+    "akshat": "Skeptical of bloated active Indian MFs; favors low-cost passive Nifty 50 / QQQ / VOO ETFs & 0% exit load funds.",
+    "soic": "Focuses primarily on direct stock selection & factor/sector scans over passive MFs.",
+    "pranjal": "Detailed MF education: use Index Funds in small universes (large/midcap) to save ~1% fee; ALWAYS verify ETF i-NAV.",
+    "alok": "Compares parent index vs momentum index; argues nimble stock-level momentum beats rigid semi-annual index momentum.",
+    "nooresh": "Not Covered in accessible transcripts (focuses on direct equity Smallcases & indices).",
+    "parimal": "Compares MF portfolio flows & sector holdings objectively via Yadnya tools.*",
+    "tension": "Low-cost passive core (Pranjal/Akshat) vs active systematic stock baskets (Alok/SOIC).",
+    "notes": "Pranjal (n7kQK787pxg, xLvqyeS9D10), Alok (hpsdZRcRJAE)."
+  }
+]

@@ -1,0 +1,122 @@
+[
+  {
+    "pillar": "Fundamental",
+    "criterion": "Business Quality & Simplicity",
+    "what_to_check": "Do you understand how the company earns revenue, retains customers & scales without constant reinvention?",
+    "experts": "Pranjal, SOIC, Akshat",
+    "red_flag": "Opaque business model, hype narrative, or zero pricing power",
+    "consensus": "Strong Consensus"
+  },
+  {
+    "pillar": "Fundamental",
+    "criterion": "Revenue & Profit Growth",
+    "what_to_check": "Consistent 3–5Y top-line growth translating into operating profit & PAT (not just inflation price hikes).",
+    "experts": "SOIC, Akshat, Parimal",
+    "red_flag": "Stagnant/shrinking revenue or revenue rising while PAT stagnates",
+    "consensus": "Strong Consensus"
+  },
+  {
+    "pillar": "Fundamental",
+    "criterion": "ROE & ROCE",
+    "what_to_check": "Capital efficiency vs sector peers (e.g., >15–20% ROCE for asset-light compounders; check ROA/ROE for banks).",
+    "experts": "Akshat, SOIC, Parimal",
+    "red_flag": "Chronic sub-10% ROCE (non-financial) or spike only from leverage",
+    "consensus": "Strong Consensus"
+  },
+  {
+    "pillar": "Fundamental",
+    "criterion": "Debt Levels (Industry Context)",
+    "what_to_check": "Non-financial D/E & interest coverage; for Banks/NBFCs check GNPA/NNPA, CAR & NIM instead of D/E!",
+    "experts": "Parimal, Akshat, Pranjal",
+    "red_flag": "Rising leverage in asset-light firm or worsening GNPA in bank",
+    "consensus": "Strong Consensus"
+  },
+  {
+    "pillar": "Fundamental",
+    "criterion": "Cash Flow Quality",
+    "what_to_check": "Verify 3–5Y cumulative Operating Cash Flow (OCF) tracks Net Profit & generates Free Cash Flow (FCF).",
+    "experts": "Akshat, Parimal, SOIC",
+    "red_flag": "Persistent negative FCF or growing receivables masking fake profits",
+    "consensus": "Strong Consensus"
+  },
+  {
+    "pillar": "Fundamental",
+    "criterion": "Management Quality & Governance",
+    "what_to_check": "Check promoter pledge, dilution history, concall honesty (promises vs execution) & capital allocation.",
+    "experts": "SOIC, Pranjal, Parimal",
+    "red_flag": "Frequent equity dilution, related-party red flags, missed guidance",
+    "consensus": "Strong Consensus"
+  },
+  {
+    "pillar": "Fundamental",
+    "criterion": "Competitive Advantage (Moat)",
+    "what_to_check": "Switching costs, brand, network effects, cost edge, or 'biggest fish in a small pond' dominance.",
+    "experts": "SOIC, Pranjal, Akshat",
+    "red_flag": "Pure commodity player with low margins & zero differentiation",
+    "consensus": "Strong Consensus"
+  },
+  {
+    "pillar": "Valuation",
+    "criterion": "Current PE vs Historical PE & Peers",
+    "what_to_check": "Forward PE vs 5–10Y historical median & sector peers (remember 'Perception-to-Earnings' context!).",
+    "experts": "Akshat, SOIC, Parimal",
+    "red_flag": ">25% above historical PE without accelerating earnings growth",
+    "consensus": "Diverges (Alok uses exit rule instead)"
+  },
+  {
+    "pillar": "Valuation",
+    "criterion": "Intrinsic Value & Margin of Safety",
+    "what_to_check": "Estimate fair value (DCF / PEG / conservative earnings multiple) & require margin of safety against EPS miss.",
+    "experts": "Pranjal, Akshat, Nooresh",
+    "red_flag": "Zero margin of safety (priced for 100% perfection or PE > 3x growth)",
+    "consensus": "Diverges (Alok relies on trend exits)"
+  },
+  {
+    "pillar": "Technical",
+    "criterion": "Relative Strength (RS vs Benchmark)",
+    "what_to_check": "Compare 3M/6M stock performance vs Nifty 50 / S&P 500 — NOT RSI alone (RS separates leaders from laggards).",
+    "experts": "SOIC, Alok, Nooresh",
+    "red_flag": "Persistent RS underperformance during broad market rallies",
+    "consensus": "High (Momentum/Swing)"
+  },
+  {
+    "pillar": "Technical",
+    "criterion": "Technical Trend (50/200 DMA)",
+    "what_to_check": "Price position vs 50DMA/200DMA (uptrend for momentum; quality blue chip near/below 200DMA only if EPS intact).",
+    "experts": "Alok, Nooresh, Akshat",
+    "red_flag": "Freefall below 200DMA accompanied by deteriorating earnings",
+    "consensus": "Diverges (Dip-buy vs Trend-follow)"
+  },
+  {
+    "pillar": "Technical",
+    "criterion": "Consolidation, Volume & Breakout",
+    "what_to_check": "Tight sideways base / multi-touch support & resistance / volume confirmation before breakout or swing entry.",
+    "experts": "Nooresh, Akshat, SOIC",
+    "red_flag": "Vertical spike >20% above 200DMA with overheated RSI (>70)",
+    "consensus": "Strong Consensus"
+  },
+  {
+    "pillar": "Macro",
+    "criterion": "Market Regime & Breadth",
+    "what_to_check": "Nifty 50 vs equal-weight/broad market, rate-hike vs easing cycle, M2 liquidity, FII flows & dip tier (5/15/25%).",
+    "experts": "Akshat, Alok, Nooresh, SOIC",
+    "red_flag": "Aggressive leverage or peak euphoria during tightening cycle",
+    "consensus": "Strong Consensus"
+  },
+  {
+    "pillar": "Risk",
+    "criterion": "Downside Risk & Exit Plan",
+    "what_to_check": "Define max loss, position size (e.g., 5–6% cap), stop-loss (swing) or thesis-break trigger (LT) BEFORE buying.",
+    "experts": "All 6 Experts",
+    "red_flag": "Entering with no exit criteria or using MTF/F&O leverage",
+    "consensus": "Unanimous Consensus"
+  },
+  {
+    "pillar": "Return",
+    "criterion": "Expected Real Return (FX + Tax + Infl)",
+    "what_to_check": "Does expected return clear India inflation (~5.5–9%), taxes (12.5% LTCG) & INR depreciation (~4–5%/yr)?",
+    "experts": "Akshat, Alok",
+    "red_flag": "Expected nominal return <=10% INR (near-zero real lifestyle growth)",
+    "consensus": "High (Akshat/Alok focus)"
+  }
+]

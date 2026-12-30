@@ -26,6 +26,7 @@ A **completely independent** investment research and decision-support system bui
 | 8 | `ETF Research` | 13 ETFs & indices (Nifty 50/500, Midcap 150, Smallcap 250, Nifty IT, Nasdaq 100, QQQ, VOO, XLK, SMH, Gold/Silver BeES) with live returns & formula inflation-adjusted 5Y CAGR |
 | 9 | `Market Insights` | Chronological dated views preserving historical opinions when views evolve (e.g., Indian IT 2023→2025→2026, Gold Oct 2025→Dec 2026, US PE Oct→Nov 2026) |
 | 10 | `Research Updates` | Append-only audit log of channel checks, market refreshes, unavailable transcripts & pipeline runs |
+| 11 | `Multi-Expert Investment Insights` | Unified 6-creator synthesis hub (Sections A–F): Akshat Shrivastava + SOIC + Pranjal Kamra + Alok Jain + Nooresh Merani + Parimal Ade — all in one tab with dropdowns, hyperlinks, disagreements highlighted & 15-point checklist |
 
 ---
 
