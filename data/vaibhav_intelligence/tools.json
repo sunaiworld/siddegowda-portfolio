@@ -1,0 +1,145 @@
+[
+  {
+    "tool_name": "Claude",
+    "website_url": "https://claude.ai",
+    "purpose": "Primary AI assistant by Anthropic for chat, vision, documents, slides, sheets, design, artifacts, voice, connectors, skills, research, and projects.",
+    "main_features": "Sonnet 5.6 (free), Opus 5.6 (paid), Memory & ChatGPT import, Quick Write, Voice Mode (~50 languages), Docs/Slides/Sheets/Design, Artifacts as desktop apps, multi-account Connectors, reusable Skills, Plugins, Research, Live Translation, 3D Builds, Multi-agent Projects.",
+    "pricing": "Freemium (Free $0; Pro $20/mo or $17/mo annual; Max $100/mo; Ultra $200/mo)",
+    "alternative_tools": "ChatGPT, Gemini, Perplexity",
+    "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
+    "source_videos": ["Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"],
+    "category": "AI Assistant"
+  },
+  {
+    "tool_name": "Claude Code",
+    "website_url": "https://claude.ai",
+    "purpose": "Agentic workspace and coding tool that works directly inside local or cloud folders (now accessible without terminal via Desktop App Code tab).",
+    "main_features": "Desktop Code tab, Plan mode, Auto mode AI safety classifier, Talk to Claude voice, Cloud sessions, Phone remote control, /goal autonomous loop, Mods, /resume, /design, VS Code terminal awareness.",
+    "pricing": "Paid (included in Pro, Max, Ultra & Team plans; shares usage pool)",
+    "alternative_tools": "Cursor, Windsurf, GitHub Copilot, Codex CLI",
+    "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
+    "source_videos": ["Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"],
+    "category": "AI Coding & Agents"
+  },
+  {
+    "tool_name": "Claude Duet",
+    "website_url": "https://claude.ai/duet",
+    "purpose": "Proactive cloud AI agent that monitors connected apps, runs tasks on its own cloud VM/browser, and messages you first.",
+    "main_features": "Dedicated cloud VM, Model & Effort settings, App monitoring (Mail/Calendar/Chat), live Cloud Browser, Rules & Action Cards, Morning Brief. Waitlist ended Dec 2026 (available in India; not yet EEA/UK/Switzerland).",
+    "pricing": "Paid (included in Pro, Max, Ultra & Team plans; shares usage pool)",
+    "alternative_tools": "OpenAI Operator/Agents, Zapier Agents, n8n AI Agents",
+    "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
+    "source_videos": ["Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"],
+    "category": "AI Agent"
+  },
+  {
+    "tool_name": "Claude for Google Workspace",
+    "website_url": "https://workspace.google.com/marketplace",
+    "purpose": "Official add-on embedding Claude directly inside Google Docs, Sheets, and Slides sidebars (Beta).",
+    "main_features": "In-place formula fixing in Sheets, text shortening/rewriting in Docs, slide assistance without copy-pasting.",
+    "pricing": "Paid (requires paid Claude plan + Workspace Marketplace install)",
+    "alternative_tools": "Gemini for Google Workspace, ChatGPT add-ons",
+    "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
+    "source_videos": ["Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"],
+    "category": "Productivity Add-on"
+  },
+  {
+    "tool_name": "Claude in Chrome",
+    "website_url": "https://chromewebstore.google.com",
+    "purpose": "Browser extension letting Claude interact directly inside your own logged-in Chrome browser.",
+    "main_features": "In-browser clicking, reading open pages, filling carts/forms using your existing authenticated browser session.",
+    "pricing": "Paid (included with paid Claude plans)",
+    "alternative_tools": "Perplexity Comet, Arc Max, ChatGPT Operator",
+    "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
+    "source_videos": ["Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"],
+    "category": "Browser Extension"
+  },
+  {
+    "tool_name": "ChatGPT",
+    "website_url": "https://chatgpt.com",
+    "purpose": "Referenced as the leading alternative AI assistant and source for Claude's experimental Memory Import feature.",
+    "main_features": "General AI chat, Memory export/summary, voice, image/file analysis.",
+    "pricing": "Freemium",
+    "alternative_tools": "Claude, Gemini, Perplexity",
+    "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
+    "source_videos": ["Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"],
+    "category": "AI Assistant"
+  },
+  {
+    "tool_name": "PubMed Connector (MCP)",
+    "website_url": "https://pubmed.ncbi.nlm.nih.gov",
+    "purpose": "Verified Claude Plugin/Connector enabling direct medical & biomedical literature search inside chat.",
+    "main_features": "Search 36M+ PubMed citations, pull abstracts/metadata, resolve PMIDs/DOIs, read open-access full text from PubMed Central.",
+    "pricing": "Free (database & verified connector)",
+    "alternative_tools": "Google Scholar, Semantic Scholar, Consensus, Elicit",
+    "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
+    "source_videos": ["Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"],
+    "category": "Research Plugin"
+  },
+  {
+    "tool_name": "Microsoft Office (Claude Add-in)",
+    "website_url": "https://www.microsoft.com/microsoft-365",
+    "purpose": "Microsoft 365 counterpart to Claude for Google Workspace enabling in-app Claude assistance.",
+    "main_features": "Sidebar assistance inside Microsoft Office apps (Word/Excel/PowerPoint).",
+    "pricing": "Paid",
+    "alternative_tools": "Microsoft 365 Copilot, Claude for Google Workspace",
+    "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
+    "source_videos": ["Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"],
+    "category": "Productivity Add-on"
+  },
+  {
+    "tool_name": "VS Code",
+    "website_url": "https://code.visualstudio.com",
+    "purpose": "Code editor integrated with Claude Code so Claude can read terminal output and debug errors directly.",
+    "main_features": "IDE extension, terminal error reading, inline diffs and refactoring.",
+    "pricing": "Free",
+    "alternative_tools": "Cursor, Windsurf, JetBrains IDEs",
+    "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
+    "source_videos": ["Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"],
+    "category": "Developer IDE"
+  },
+  {
+    "tool_name": "Blinkit",
+    "website_url": "https://blinkit.com",
+    "purpose": "Indian quick-commerce grocery platform used in Claude's live cloud-browser price comparison demo.",
+    "main_features": "Fast grocery delivery; demo cart totaled ₹590 including fees.",
+    "pricing": "Paid (per order + fees)",
+    "alternative_tools": "BigBasket, Zepto, Swiggy Instamart",
+    "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
+    "source_videos": ["Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"],
+    "category": "E-Commerce (Demo Site)"
+  },
+  {
+    "tool_name": "BigBasket",
+    "website_url": "https://www.bigbasket.com",
+    "purpose": "Indian online grocery platform used in Claude's live cloud-browser price comparison demo (login-gated final fees).",
+    "main_features": "Grocery delivery; demo items ~₹560 before login-gated final fees.",
+    "pricing": "Paid (per order + fees)",
+    "alternative_tools": "Blinkit, Zepto, Swiggy Instamart",
+    "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
+    "source_videos": ["Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"],
+    "category": "E-Commerce (Demo Site)"
+  },
+  {
+    "tool_name": "Outskill Free Claude Workshop",
+    "website_url": "https://applications.outskill.com/1426/25928",
+    "purpose": "Free 3-hour no-code workshop promoted in the video covering 9 live builds inside Claude (apps, dashboards, job-matching assistant).",
+    "main_features": "Live guided session for non-coders using Claude.",
+    "pricing": "Free",
+    "alternative_tools": "Anthropic Academy, DeepLearning.AI short courses",
+    "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
+    "source_videos": ["Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"],
+    "category": "Learning Resource"
+  },
+  {
+    "tool_name": "StayingAhead Claude 2027 Playbook",
+    "website_url": "https://stayingahead.com/claude-2027-playbook",
+    "purpose": "Companion resource linked in the video description advertising 27 copy-ready Claude prompts (not ingested here—only linked as reference).",
+    "main_features": "Downloadable prompt playbook accompanying the 35-feature video.",
+    "pricing": "Free (check site for signup terms)",
+    "alternative_tools": "Anthropic Prompt Library",
+    "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
+    "source_videos": ["Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"],
+    "category": "Learning Resource"
+  }
+]

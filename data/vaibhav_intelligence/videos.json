@@ -1,0 +1,17 @@
+[
+  {
+    "video_id": "PTm9ll8-uTY",
+    "video_title": "Claude Is Completely Different Now (35 Features You Need to Know)",
+    "video_url": "https://youtu.be/PTm9ll8-uTY",
+    "published_date": "2026-12-30",
+    "date_analysed": "2026-12-31",
+    "category": "Claude",
+    "main_topic": "35 Claude features across 3 levels: Chat (Free & Paid), Claude Code & Projects, and Claude Duet proactive AI agent",
+    "key_takeaways": "Claude shifted from a reactive Q&A chat assistant to an agentic platform where you hand over whole tasks across 3 levels: (1) Chat (features 1-12 free, 13-19 paid), (2) Claude Code & Projects for working on local folders and multi-agent teams (paid), and (3) Claude Duet proactive cloud agent that monitors apps, uses its own browser, and sends a Morning Brief (paid, waitlist ended Dec 2026, not yet in EEA/UK/Switzerland). 6 features are new in December 2026: Sonnet 5.6, Quick Write, Live Translation, 3D Builds, Talk to Claude, and Projects messaging each other. Creator advises beginners to start with Skills (free) and always verify outputs, clauses, prices, and file edits (work on folder copies first).",
+    "new_ai_features": "Sonnet 5.6 (free default), Opus 5.6 (paid), Quick Write, Live Translation, 3D Builds, Talk to Claude in Claude Code, Projects messaging each other (Dec 22, 2026), Claude Duet GA in India (no waitlist), One Claude (Cowork merged into Chat), Multi-account Google Connectors, Artifacts Install as Desktop App, Scheduled Tasks, Auto/Plan modes, /goal, Mods, /design, /resume",
+    "tools_mentioned": "Claude, Claude Code, Claude Duet, Claude for Google Workspace, Claude in Chrome, ChatGPT, Microsoft Office, PubMed (MCP Connector), Gmail, Google Drive, Outlook, Blinkit, BigBasket, VS Code, Outskill Workshop, StayingAhead Claude 2027 Playbook",
+    "number_of_prompts": 28,
+    "analysis_status": "Completed",
+    "transcript_status": "Available (Auto EN - 649 segments, verified with video description)"
+  }
+]

@@ -1,0 +1,96 @@
+name: Vaibhav Sisinty AI Updates Monitor
+
+# SCHEDULING:
+# Runs daily at 02:00 UTC (07:30 IST) — checks Vaibhav Sisinty's YouTube RSS feed
+# every 24 hours, extracts transcripts & draft insights, deduplicates, commits
+# updated JSON history, and syncs to the existing Google Spreadsheet when
+# GOOGLE_CREDENTIALS_JSON is configured.
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+    inputs:
+      check_new:
+        description: "Check @vaibhavsisinty RSS feed for new uploads"
+        required: false
+        default: true
+        type: boolean
+      retry_pending:
+        description: "Retry previously Pending videos (e.g. missing captions)"
+        required: false
+        default: false
+        type: boolean
+      max_new:
+        description: "Maximum new videos to ingest per run"
+        required: false
+        default: "5"
+        type: string
+      push_sheets:
+        description: "Push updated tabs to Vaibhav Sisinty – AI Updates Google Sheet"
+        required: false
+        default: true
+        type: boolean
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  PYTHONPATH: .
+
+permissions:
+  contents: write
+
+concurrency:
+  group: vaibhav-intelligence
+  cancel-in-progress: false
+
+jobs:
+  monitor-vaibhav-ai:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4.2.2
+
+      - name: Set up Python
+        uses: actions/setup-python@v5.6.0
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies (zero paid APIs)
+        run: |
+          pip install -r requirements.txt
+          pip install "youtube-transcript-api>=1.2.0"
+
+      - name: Run Vaibhav Sisinty AI Updates pipeline
+        env:
+          VAIBHAV_SHEET_ID: ${{ secrets.VAIBHAV_SHEET_ID || '1T_yH6mZwK3HsIG9drMSXA5UITr_x_YM1BeFp0_Bbv6U' }}
+          GOOGLE_CREDENTIALS_JSON: ${{ secrets.GOOGLE_CREDENTIALS_JSON }}
+        run: |
+          ARGS="--max-new ${{ github.event.inputs.max_new || '5' }}"
+          if [ "${{ github.event.inputs.check_new }}" != "false" ]; then
+            ARGS="$ARGS --check-new"
+          fi
+          if [ "${{ github.event.inputs.retry_pending }}" = "true" ]; then
+            ARGS="$ARGS --retry-pending"
+          fi
+          if [ "${{ github.event.inputs.push_sheets }}" != "false" ] && [ -n "$GOOGLE_CREDENTIALS_JSON" ]; then
+            ARGS="$ARGS --push-sheets"
+          else
+            echo "Skipping Sheets push (GOOGLE_CREDENTIALS_JSON secret not set or push_sheets=false)."
+          fi
+          python scripts/run_vaibhav_intelligence.py $ARGS
+
+      - name: Commit updated JSON knowledge base
+        run: |
+          if [ -d "data/vaibhav_intelligence" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add data/vaibhav_intelligence/*.json 2>/dev/null || true
+            if [ -n "$(git status --porcelain data/vaibhav_intelligence)" ]; then
+              git commit -m "data(vaibhav): update AI video library, prompts & tools [skip ci]"
+              git push origin "HEAD:${{ github.ref_name }}"
+            else
+              echo "No new Vaibhav AI knowledge base updates to commit."
+            fi
+          fi
