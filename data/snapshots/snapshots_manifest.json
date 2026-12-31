@@ -30,5 +30,13 @@
     "future_buy_rows": 122,
     "github_data_csv": "snapshots/2026-11/github_data_snapshot.csv",
     "future_buy_csv": "snapshots/2026-11/future_buy_snapshot.csv"
+  },
+  "2026-12": {
+    "snapshot_date": "2026-12-31",
+    "recorded_at": "2026-12-31T15:14:25.091026",
+    "github_data_rows": 87,
+    "future_buy_rows": 122,
+    "github_data_csv": "snapshots/2026-12/github_data_snapshot.csv",
+    "future_buy_csv": "snapshots/2026-12/future_buy_snapshot.csv"
   }
 }
