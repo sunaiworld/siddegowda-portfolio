@@ -1,15 +1,15 @@
 """Google Sheets payload builder, formatter, and gspread sync adapter.
 
-Supports:
-1. Direct gspread sync (using GOOGLE_CREDENTIALS_JSON env var or service-account file)
-   for GitHub Actions and headless daily runs.
-2. Exporting exact batch JSON payloads for the `gsheets` CLI.
+Compact, laptop-screen-friendly 4-tab layout (no sideways scrolling):
+  1. Prompt Library       (6 compact cols — copy-ready prompts & watch links)
+  2. AI Updates & Tools   (5 compact cols — latest AI features + tools combined)
+  3. Video Library        (6 compact cols — Video Title+URL merged via HYPERLINK)
+  4. Learning Dashboard   (4 compact cols — live formula KPIs & breakdowns)
 
-Safety:
-- Strictly targets the single configured spreadsheet ID.
-- Never creates a new spreadsheet per video.
-- Never deletes existing spreadsheet rows blindly (full deterministic rebuild from
-  history-preserving JSON knowledge base).
+Full audit metadata (video_id, published_date, date_analysed, analysis_status,
+prompt_id, timestamp, tags, prompt_source_type, verification_date, history[])
+remains preserved inside data/vaibhav_intelligence/*.json for deduplication and
+daily GitHub Actions monitoring.
 """
 
 from __future__ import annotations
@@ -20,7 +20,6 @@ from datetime import datetime, timezone
 from typing import Any
 
 from vaibhav_intelligence.config import (
-    KNOWN_SHEET_IDS,
     SPREADSHEET_NAME,
     TABS,
     get_spreadsheet_id,
@@ -40,22 +39,42 @@ def _safe_hyperlink(url: str, label: str = "") -> str:
     return f'=HYPERLINK("{safe_url}", "{safe_lbl}")'
 
 
+def _timestamped_url(url: str, ts: str) -> str:
+    if not url or not ts or "youtu" not in url or "&t=" in url or "?t=" in url:
+        return url
+    parts = [int(x) for x in ts.split("-")[0].split("–")[0].strip().split(":") if x.isdigit()]
+    if len(parts) == 2:
+        secs = parts[0] * 60 + parts[1]
+    elif len(parts) == 3:
+        secs = parts[0] * 3600 + parts[1] * 60 + parts[2]
+    else:
+        return url
+    sep = "&" if "?" in url else "?"
+    return f"{url}{sep}t={secs}s"
+
+
+def _shorten(text: str, max_len: int = 240) -> str:
+    s = " ".join((text or "").split())
+    if len(s) <= max_len:
+        return s
+    return s[: max_len - 1].rstrip() + "…"
+
+
 # ---------- Tab builders ----------
 
 def build_video_library_rows(kb: KnowledgeBase) -> list[list[Any]]:
+    """
+    Compact 6-column Video Library (~1,150 px total width).
+    Removed per user request: Video ID, Published Date, Date Analysed, Analysis Status.
+    Video Title and Video URL merged into one hyperlinked 'Video' column.
+    """
     header = [
-        "Video ID",
-        "Video Title",
-        "Video URL",
-        "Published Date",
-        "Date Analysed",
+        "Video",
         "Category",
-        "Main Topic",
         "Key Takeaways",
         "New AI Features",
-        "Tools Mentioned",
-        "Number of Prompts",
-        "Analysis Status",
+        "Tools",
+        "Prompts",
     ]
     rows: list[list[Any]] = [header]
     prompt_counts: dict[str, int] = {}
@@ -66,259 +85,141 @@ def build_video_library_rows(kb: KnowledgeBase) -> list[list[Any]]:
 
     for v in sorted(kb.videos, key=lambda x: x.get("published_date", ""), reverse=True):
         url = v.get("video_url", "")
-        vid_id = v.get("video_id", "")
-        # Keep stored prompt count or live count from Prompt Library, whichever is accurate
+        title = v.get("video_title", url)
         live_p_count = prompt_counts.get(url, int(v.get("number_of_prompts", 0) or 0))
         rows.append([
-            vid_id,
-            v.get("video_title", ""),
-            _safe_hyperlink(url, url),
-            v.get("published_date", ""),
-            v.get("date_analysed", ""),
+            _safe_hyperlink(url, title),
             v.get("category", ""),
-            v.get("main_topic", ""),
             v.get("key_takeaways", ""),
             v.get("new_ai_features", ""),
             v.get("tools_mentioned", ""),
             live_p_count,
-            v.get("analysis_status", "Pending"),
         ])
     return rows
 
 
 def build_prompt_library_rows(kb: KnowledgeBase) -> list[list[Any]]:
+    """
+    Compact 6-column Prompt Library (~1,130 px total width).
+    Removed per user request: Prompt ID, Timestamp, Video Title, Tags,
+    Prompt Source Type, Verification Date.
+    """
     header = [
-        "Prompt ID",
         "Prompt Title",
-        "Original Prompt",
-        "Improved Prompt",
-        "Purpose",
+        "Copy-Ready Prompt",
+        "Original (From Video)",
         "AI Tool",
-        "Category",
         "How to Use",
-        "Expected Output",
-        "Timestamp",
-        "Video Title",
-        "Video URL",
-        "Tags",
-        "Prompt Source Type",
-        "Verification Date",
+        "Watch",
     ]
     rows: list[list[Any]] = [header]
     for p in kb.prompts:
         url = p.get("video_url", "")
         ts = p.get("timestamp", "")
-        # Build timestamped YouTube link when possible
-        ts_link = url
-        if url and ts and "youtu" in url and "&t=" not in url and "?t=" not in url:
-            parts = [int(x) for x in ts.split("-")[0].split("–")[0].strip().split(":") if x.isdigit()]
-            if len(parts) == 2:
-                secs = parts[0] * 60 + parts[1]
-                sep = "&" if "?" in url else "?"
-                ts_link = f"{url}{sep}t={secs}s"
-            elif len(parts) == 3:
-                secs = parts[0] * 3600 + parts[1] * 60 + parts[2]
-                sep = "&" if "?" in url else "?"
-                ts_link = f"{url}{sep}t={secs}s"
+        ts_link = _timestamped_url(url, ts)
+        watch_label = f"▶ {ts}" if ts else "▶ Video"
         rows.append([
-            p.get("prompt_id", ""),
             p.get("prompt_title", ""),
-            p.get("original_prompt", ""),
             p.get("improved_prompt", ""),
-            p.get("purpose", ""),
+            p.get("original_prompt", ""),
             p.get("ai_tool", ""),
-            p.get("category", ""),
             p.get("how_to_use", ""),
-            p.get("expected_output", ""),
-            ts,
-            p.get("video_title", ""),
-            _safe_hyperlink(ts_link, f"Watch @ {ts}" if ts else url),
-            p.get("tags", ""),
-            p.get("prompt_source_type", ""),
-            p.get("verification_date", ""),
+            _safe_hyperlink(ts_link, watch_label) if url else "",
         ])
     return rows
 
 
-def build_features_rows(kb: KnowledgeBase) -> list[list[Any]]:
+def build_updates_and_tools_rows(kb: KnowledgeBase) -> list[list[Any]]:
+    """
+    Combined 'AI Updates & Tools' tab (5 compact cols, ~1,150 px total width).
+    Merges 'AI Updates & Features' and 'Tools & Resources' into one filterable tab.
+    """
     header = [
-        "Date",
-        "AI Tool",
-        "Feature Name",
-        "What Changed",
-        "Previous Capability",
-        "New Capability",
-        "Practical Use Case",
-        "Limitations",
-        "Video Source",
-        "Timestamp",
-        "Verification Source",
-        "Verified Date",
-        "Update History Count",
+        "Type",
+        "Tool / Name",
+        "What's New / Purpose",
+        "Use Case & Limits / Pricing",
+        "Source / Link",
     ]
     rows: list[list[Any]] = [header]
-    for f in kb.features:
+
+    # Latest AI features first (newest date first)
+    for f in sorted(kb.features, key=lambda x: x.get("date", ""), reverse=True):
+        use_parts = []
+        if f.get("practical_use_case"):
+            use_parts.append(f"Use: {f['practical_use_case']}")
+        if f.get("limitations"):
+            use_parts.append(f"Limit: {f['limitations']}")
         src_url = f.get("video_url", "")
-        src_label = f.get("video_source", src_url)
-        src_cell = _safe_hyperlink(src_url, src_label) if src_url else src_label
+        ts = f.get("timestamp", "")
+        src_link = _timestamped_url(src_url, ts)
+        src_label = f"{f.get('date', '')} @ {ts}" if ts else f.get("date", "Video")
         rows.append([
-            f.get("date", ""),
-            f.get("ai_tool", ""),
-            f.get("feature_name", ""),
-            f.get("what_changed", ""),
-            f.get("previous_capability", ""),
-            f.get("new_capability", ""),
-            f.get("practical_use_case", ""),
-            f.get("limitations", ""),
-            src_cell,
-            f.get("timestamp", ""),
-            f.get("verification_status", ""),
-            f.get("verified_date", ""),
-            len(f.get("history", []) or []),
+            "Update",
+            f"{f.get('ai_tool', '')}: {f.get('feature_name', '')}",
+            f.get("what_changed", "") or f.get("new_capability", ""),
+            " | ".join(use_parts),
+            _safe_hyperlink(src_link, src_label) if src_url else src_label,
         ])
-    return rows
 
-
-def build_tools_rows(kb: KnowledgeBase) -> list[list[Any]]:
-    header = [
-        "Tool Name",
-        "Website URL",
-        "Purpose",
-        "Main Features",
-        "Pricing",
-        "Alternative Tools",
-        "Source Video",
-        "Category",
-        "Video Mentions",
-        "Prompt References",
-    ]
-    rows: list[list[Any]] = [header]
-    for idx, t in enumerate(kb.tools, start=2):
+    # Tools & Resources directly below (filterable via Type = 'Tool')
+    for t in kb.tools:
         url = t.get("website_url", "")
-        src_list = t.get("source_videos") or ([t.get("source_video", "")] if t.get("source_video") else [])
-        mention_count = len([s for s in src_list if s])
+        detail_parts = []
+        if t.get("pricing"):
+            detail_parts.append(f"Price: {t['pricing']}")
+        if t.get("main_features"):
+            detail_parts.append(t["main_features"])
         rows.append([
+            "Tool",
             t.get("tool_name", ""),
-            _safe_hyperlink(url, url) if url else "",
             t.get("purpose", ""),
-            t.get("main_features", ""),
-            t.get("pricing", "Unknown"),
-            t.get("alternative_tools", ""),
-            t.get("source_video", ""),
-            t.get("category", ""),
-            mention_count,
-            f'=COUNTIF(\'Prompt Library\'!$F$2:$F$1000, A{idx})',
+            " | ".join(detail_parts),
+            _safe_hyperlink(url, "Open site") if url else "",
         ])
+
     return rows
 
 
 def build_dashboard_rows(kb: KnowledgeBase) -> list[list[Any]]:
-    """Build dynamic Learning Dashboard powered by live Google Sheets formulas."""
+    """Compact 4-column Learning Dashboard (~760 px wide, zero sideways scroll)."""
     updated_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-    months = sorted(
-        {str(v.get("published_date", ""))[:7] for v in kb.videos if len(str(v.get("published_date", ""))) >= 7},
-        reverse=True,
-    )
-    if not months:
-        months = [datetime.now(timezone.utc).strftime("%Y-%m")]
-
-    # Collect unique categories for prompts
-    prompt_cats = sorted({str(p.get("category", "Other")) for p in kb.prompts if p.get("category")})
-    if not prompt_cats:
-        prompt_cats = ["Automation", "Research", "Productivity", "Coding"]
-
     rows: list[list[Any]] = [
-        ["VAIBHAV SISINTY – AI UPDATES & PROMPT LIBRARY DASHBOARD", "", "", "", "", ""],
-        [f"Channel: @vaibhavsisinty (UClXAalunTPaX1YV185DWUeg)  |  Last Synced: {updated_str}", "", "", "", "", ""],
-        ["", "", "", "", "", ""],
-        # KPI Summary Row
-        ["TOTAL VIDEOS ANALYSED", "COMPLETED VIDEOS", "PENDING / RETRY", "TOTAL PROMPTS", "AI TOOLS DISCOVERED", "FEATURES DOCUMENTED"],
+        ["VAIBHAV SISINTY – AI UPDATES DASHBOARD", "", "", ""],
+        [f"@vaibhavsisinty  |  Updated: {updated_str}", "", "", ""],
+        ["", "", "", ""],
+        ["VIDEOS", "PROMPTS", "AI UPDATES", "TOOLS"],
         [
             "=COUNTA('Video Library'!A2:A500)",
-            '=COUNTIF(\'Video Library\'!L2:L500,"Completed")',
-            '=COUNTIF(\'Video Library\'!L2:L500,"Pending")',
             "=COUNTA('Prompt Library'!A2:A1000)",
-            "=COUNTA('Tools & Resources'!A2:A500)",
-            "=COUNTA('AI Updates & Features'!C2:C1000)",
+            '=COUNTIF(\'AI Updates & Tools\'!A2:A1000,"Update")',
+            '=COUNTIF(\'AI Updates & Tools\'!A2:A1000,"Tool")',
         ],
-        ["", "", "", "", "", ""],
-        # Section 1: Prompts by AI Platform & Source Integrity (Rows 7-15)
-        ["PROMPTS BY AI PLATFORM", "Count", "", "PROMPTS BY SOURCE TYPE", "Count", ""],
-        ["Claude (Chat & Projects)", '=COUNTIF(\'Prompt Library\'!$F$2:$F$1000,"Claude")', "", "Exact (Spoken / Command)", '=COUNTIF(\'Prompt Library\'!$N$2:$N$1000,"Exact (Spoken)")', ""],
-        ["Claude Code", '=COUNTIF(\'Prompt Library\'!$F$2:$F$1000,"Claude Code")', "", "Exact Core + Context", '=COUNTIF(\'Prompt Library\'!$N$2:$N$1000,"Exact Core + Context")', ""],
-        ["Claude Duet", '=COUNTIF(\'Prompt Library\'!$F$2:$F$1000,"Claude Duet")', "", "Reconstructed from Demo", '=COUNTIF(\'Prompt Library\'!$N$2:$N$1000,"Reconstructed from Demo")', ""],
-        ["Gemini", '=COUNTIF(\'Prompt Library\'!$F$2:$F$1000,"Gemini")', "", "Auto-Detected (Pending Review)", '=COUNTIF(\'Prompt Library\'!$N$2:$N$1000,"Exact Candidate*")', ""],
-        ["Google Antigravity", '=COUNTIF(\'Prompt Library\'!$F$2:$F$1000,"Google Antigravity")', "", "Total Verified Prompts", '=SUM(E8:E11)', ""],
-        ["ChatGPT / Cross-Tool", '=COUNTIF(\'Prompt Library\'!$F$2:$F$1000,"*ChatGPT*")', "", "Check: Matches Total Prompts", '=IF(E12=D5,"OK","CHECK")', ""],
-        ["Other", '=COUNTIF(\'Prompt Library\'!$F$2:$F$1000,"Other")', "", "", "", ""],
-        ["Total Platform Prompts", '=SUM(B8:B14)', "", "Check: Matches Total Prompts", '=IF(B15=D5,"OK","CHECK")', ""],
-        ["", "", "", "", "", ""],
-        # Section 2: Videos by Month & Features by Verification/Status (starts Row 13)
-        ["VIDEOS BY MONTH", "Videos", "", "NEW FEATURES BY AI TOOL", "Count", ""],
+        ["", "", "", ""],
+        ["PROMPTS BY PLATFORM", "Count", "AI UPDATES BY TOOL", "Count"],
+        ["Claude", '=COUNTIF(\'Prompt Library\'!$D$2:$D$1000,"Claude")', "Claude", '=COUNTIFS(\'AI Updates & Tools\'!$A$2:$A$1000,"Update",\'AI Updates & Tools\'!$B$2:$B$1000,"Claude:*")'],
+        ["Claude Code", '=COUNTIF(\'Prompt Library\'!$D$2:$D$1000,"Claude Code")', "Claude Code", '=COUNTIFS(\'AI Updates & Tools\'!$A$2:$A$1000,"Update",\'AI Updates & Tools\'!$B$2:$B$1000,"Claude Code:*")'],
+        ["Claude Duet", '=COUNTIF(\'Prompt Library\'!$D$2:$D$1000,"Claude Duet")', "Claude Duet", '=COUNTIFS(\'AI Updates & Tools\'!$A$2:$A$1000,"Update",\'AI Updates & Tools\'!$B$2:$B$1000,"Claude Duet:*")'],
+        ["Gemini", '=COUNTIF(\'Prompt Library\'!$D$2:$D$1000,"Gemini")', "Gemini", '=COUNTIFS(\'AI Updates & Tools\'!$A$2:$A$1000,"Update",\'AI Updates & Tools\'!$B$2:$B$1000,"Gemini:*")'],
+        ["Google Antigravity", '=COUNTIF(\'Prompt Library\'!$D$2:$D$1000,"Google Antigravity")', "Google Antigravity", '=COUNTIFS(\'AI Updates & Tools\'!$A$2:$A$1000,"Update",\'AI Updates & Tools\'!$B$2:$B$1000,"Google Antigravity:*")'],
+        ["ChatGPT / Cross-Tool", '=COUNTIF(\'Prompt Library\'!$D$2:$D$1000,"*ChatGPT*")', "ChatGPT", '=COUNTIFS(\'AI Updates & Tools\'!$A$2:$A$1000,"Update",\'AI Updates & Tools\'!$B$2:$B$1000,"ChatGPT:*")'],
+        ["Other", '=COUNTIF(\'Prompt Library\'!$D$2:$D$1000,"Other")', "Other", '=COUNTIFS(\'AI Updates & Tools\'!$A$2:$A$1000,"Update",\'AI Updates & Tools\'!$B$2:$B$1000,"Other:*")'],
+        ["Total", "=SUM(B8:B14)", "Total", "=SUM(D8:D14)"],
+        ["", "", "", ""],
+        ["LATEST AI DEVELOPMENTS", "Summary", "Date / Jump", "Check"],
     ]
 
-    # Add up to 6 months on the left, key AI tool feature counts on the right
-    feature_tools = ["Claude", "Claude Code", "Claude Duet", "Gemini", "Google Antigravity", "ChatGPT", "Other"]
-    max_pair = max(len(months[:6]), len(feature_tools))
-    for i in range(max_pair):
-        left_lbl = months[i] if i < len(months[:6]) else ""
-        left_val = (
-            f'=SUMPRODUCT(--(LEFT(\'Video Library\'!$D$2:$D$500,7)="{left_lbl}"))'
-            if left_lbl
-            else ""
-        )
-        right_lbl = feature_tools[i] if i < len(feature_tools) else ""
-        right_val = (
-            f'=COUNTIF(\'AI Updates & Features\'!$B$2:$B$1000,"{right_lbl}")'
-            if right_lbl
-            else ""
-        )
-        rows.append([left_lbl, left_val, "", right_lbl, right_val, ""])
-
-    rows.append(["", "", "", "", "", ""])
-    rows.append(["PROMPTS BY CATEGORY", "Count", "", "TOP AI TOOLS (BY REFS)", "Video Mentions", "Prompt Refs"])
-
-    max_cat_tool = max(len(prompt_cats), min(len(kb.tools), 12))
-    sorted_tools_idx = sorted(
-        range(len(kb.tools)),
-        key=lambda i: (
-            len(kb.tools[i].get("source_videos") or [1]),
-            1 if "claude" in str(kb.tools[i].get("tool_name", "")).lower() else 0,
-        ),
-        reverse=True,
-    )
-    for i in range(max_cat_tool):
-        c_lbl = prompt_cats[i] if i < len(prompt_cats) else ""
-        c_val = f'=COUNTIF(\'Prompt Library\'!$G$2:$G$1000,"{c_lbl}")' if c_lbl else ""
-        if i < len(sorted_tools_idx) and i < 12:
-            sheet_row = sorted_tools_idx[i] + 2
-            t_lbl = f"='Tools & Resources'!A{sheet_row}"
-            t_vid = f"='Tools & Resources'!I{sheet_row}"
-            t_prm = f"='Tools & Resources'!J{sheet_row}"
-        else:
-            t_lbl = t_vid = t_prm = ""
-        rows.append([c_lbl, c_val, "", t_lbl, t_vid, t_prm])
-
-    rows.append(["", "", "", "", "", ""])
-    rows.append(["LATEST AI DEVELOPMENTS (DEC 2026+)", "AI Tool", "Date", "Summary", "Timestamp", "Verified"])
-    # Link dynamically to the latest 10 feature rows prioritizing Dec 2026 new releases
-    latest_indices = sorted(
-        range(len(kb.features)),
-        key=lambda i: (
-            kb.features[i].get("date", ""),
-            1 if "new" in str(kb.features[i].get("what_changed", "")).lower() or "december 2026" in str(kb.features[i].get("what_changed", "")).lower() else 0,
-        ),
-        reverse=True,
-    )[:10]
-    for idx in latest_indices:
-        sr = idx + 2
+    latest_features = sorted(kb.features, key=lambda x: x.get("date", ""), reverse=True)[:10]
+    for idx, f in enumerate(latest_features):
+        src_url = f.get("video_url", "")
+        ts = f.get("timestamp", "")
+        link = _timestamped_url(src_url, ts)
+        check_val = '=IF(AND(B15=B5,D15=C5),"OK","CHECK")' if idx == 0 else ""
         rows.append([
-            f"='AI Updates & Features'!C{sr}",
-            f"='AI Updates & Features'!B{sr}",
-            f"='AI Updates & Features'!A{sr}",
-            f"='AI Updates & Features'!D{sr}",
-            f"='AI Updates & Features'!J{sr}",
-            f"='AI Updates & Features'!L{sr}",
+            f"{f.get('ai_tool', '')}: {_shorten(f.get('feature_name', ''), 48)}",
+            _shorten(f.get("what_changed", ""), 140),
+            _safe_hyperlink(link, f"{f.get('date', '')} ▶") if src_url else f.get("date", ""),
+            check_val,
         ])
 
     return rows
@@ -327,10 +228,9 @@ def build_dashboard_rows(kb: KnowledgeBase) -> list[list[Any]]:
 def build_all_tabs(kb: KnowledgeBase) -> dict[str, list[list[Any]]]:
     """Return mapping of tab name -> 2D matrix of cell values/formulas."""
     return {
-        "Video Library": build_video_library_rows(kb),
         "Prompt Library": build_prompt_library_rows(kb),
-        "AI Updates & Features": build_features_rows(kb),
-        "Tools & Resources": build_tools_rows(kb),
+        "AI Updates & Tools": build_updates_and_tools_rows(kb),
+        "Video Library": build_video_library_rows(kb),
         "Learning Dashboard": build_dashboard_rows(kb),
     }
 
@@ -377,7 +277,7 @@ def push_to_google_sheets(
     spreadsheet_id: str | None = None,
     credentials_path: str | None = None,
 ) -> dict[str, int]:
-    """Push all 5 tabs to the existing Google Spreadsheet via gspread (USER_ENTERED)."""
+    """Push all 4 compact tabs to the existing Google Spreadsheet via gspread."""
     sid = (spreadsheet_id or get_spreadsheet_id()).strip()
     client = _get_gspread_client(credentials_path)
     sh = client.open_by_key(sid)
@@ -389,7 +289,7 @@ def push_to_google_sheets(
         try:
             ws = sh.worksheet(tab_name)
         except Exception:
-            ws = sh.add_worksheet(title=tab_name, rows=max(len(rows) + 50, 200), cols=20)
+            ws = sh.add_worksheet(title=tab_name, rows=max(len(rows) + 50, 200), cols=12)
         ws.clear()
         ws.update(values=rows, range_name="A1", value_input_option="USER_ENTERED")
         counts[tab_name] = len(rows) - 1 if tab_name != "Learning Dashboard" else len(rows)

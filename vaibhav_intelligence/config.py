@@ -27,20 +27,17 @@ CHANNEL_RSS_URL = f"https://www.youtube.com/feeds/videos.xml?channel_id={CHANNEL
 SPREADSHEET_NAME = "Vaibhav Sisinty – AI Updates"
 DEFAULT_SPREADSHEET_ID = "1T_yH6mZwK3HsIG9drMSXA5UITr_x_YM1BeFp0_Bbv6U"
 
-# Exact 5 tabs created in the spreadsheet
+# Compact 4-tab layout owned by this module (full metadata preserved in JSON)
 TABS = [
-    "Video Library",
     "Prompt Library",
-    "AI Updates & Features",
-    "Tools & Resources",
+    "AI Updates & Tools",
+    "Video Library",
     "Learning Dashboard",
 ]
 
 KNOWN_SHEET_IDS = {
     "Video Library": 0,
     "Prompt Library": 1543779888,
-    "AI Updates & Features": 1188797670,
-    "Tools & Resources": 56525285,
     "Learning Dashboard": 350274708,
 }
 

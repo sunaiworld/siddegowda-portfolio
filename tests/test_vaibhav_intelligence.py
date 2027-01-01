@@ -249,26 +249,23 @@ def test_secret_redaction_in_logs():
     assert "supersecretvalue123" not in rec.getMessage()
 
 
-def test_sheet_builders_produce_all_five_tabs_and_reconciled_formulas():
+def test_sheet_builders_produce_compact_four_tabs_and_reconciled_formulas():
     kb = KnowledgeBase.load()
     tabs = build_all_tabs(kb)
     expected_tabs = [
-        "Video Library",
         "Prompt Library",
-        "AI Updates & Features",
-        "Tools & Resources",
+        "AI Updates & Tools",
+        "Video Library",
         "Learning Dashboard",
     ]
     assert list(tabs.keys()) == expected_tabs
     assert len(tabs["Video Library"]) == 1 + len(kb.videos)
-    assert len(tabs["Video Library"]) >= 7
+    assert tabs["Video Library"][0] == ["Video", "Category", "Key Takeaways", "New AI Features", "Tools", "Prompts"]
+    assert tabs["Video Library"][1][0].startswith("=HYPERLINK(")
+
     assert len(tabs["Prompt Library"]) == 1 + len(kb.prompts)
-    assert len(tabs["Prompt Library"]) >= 67
-    assert len(tabs["AI Updates & Features"]) == 1 + len(kb.features)
-    assert len(tabs["AI Updates & Features"]) >= 57
-    assert len(tabs["Tools & Resources"]) == 1 + len(kb.tools)
-    assert len(tabs["Tools & Resources"]) >= 28
-    assert tabs["Video Library"][0][0] == "Video ID"
-    assert tabs["Prompt Library"][0][0] == "Prompt ID"
-    assert tabs["AI Updates & Features"][0][2] == "Feature Name"
-    assert tabs["Tools & Resources"][0][0] == "Tool Name"
+    assert tabs["Prompt Library"][0] == ["Prompt Title", "Copy-Ready Prompt", "Original (From Video)", "AI Tool", "How to Use", "Watch"]
+
+    assert len(tabs["AI Updates & Tools"]) == 1 + len(kb.features) + len(kb.tools)
+    assert tabs["AI Updates & Tools"][0] == ["Type", "Tool / Name", "What's New / Purpose", "Use Case & Limits / Pricing", "Source / Link"]
+    assert len(tabs["Learning Dashboard"][0]) == 4

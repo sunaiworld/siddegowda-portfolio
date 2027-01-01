@@ -6,12 +6,12 @@ An automated, zero-paid-API AI learning and knowledge-tracking system built arou
 
 - **Google Spreadsheet:** `Vaibhav Sisinty – AI Updates`
   - **URL:** https://docs.google.com/spreadsheets/d/1T_yH6mZwK3HsIG9drMSXA5UITr_x_YM1BeFp0_Bbv6U/edit
-  - **Tabs:**
-    1. `Video Library` — Every analysed or pending upload, keyed by unique YouTube Video ID
-    2. `Prompt Library` — Complete copy-ready prompts with `Original Prompt`, `Improved Prompt`, `Prompt Source Type` (`Exact (Spoken)` vs `Exact Core + Context` vs `Reconstructed from Demo`), timestamped links, and verification date
-    3. `AI Updates & Features` — Feature updates, previous vs new capabilities, limitations, official doc verification source, and update history count
-    4. `Tools & Resources` — Deduplicated AI tools, websites, pricing, alternatives, and dynamic video/prompt reference counts
-    5. `Learning Dashboard` — Live Google Sheets formula KPIs, platform breakdown, monthly volume, top tools, latest developments, and charts
+  - **Tabs (compact 4-tab layout — fits a laptop screen with minimal scrolling):**
+    1. `Prompt Library` — 6 compact columns: `Prompt Title`, `Copy-Ready Prompt`, `Original (From Video)`, `AI Tool`, `How to Use`, `Watch` (timestamped link)
+    2. `AI Updates & Tools` — 5 compact columns combining latest AI updates (`Type = Update`) and tools (`Type = Tool`) in one filterable tab
+    3. `Video Library` — 6 compact columns with hyperlinked `Video` title+URL, `Category`, `Key Takeaways`, `New AI Features`, `Tools`, `Prompts`
+    4. `Learning Dashboard` — 4 compact columns with live formula KPIs, platform breakdowns, reconciliation check (`OK`), and latest developments
+  - **Full metadata preserved in JSON:** `video_id`, `published_date`, `date_analysed`, `analysis_status`, `prompt_id`, `timestamp`, `tags`, `prompt_source_type`, `verification_date`, and `history[]` remain in `data/vaibhav_intelligence/*.json` for deduplication and daily GitHub Actions monitoring.
 - **Local JSON Knowledge Base (source of truth, history-preserving):** `data/vaibhav_intelligence/`
   - `videos.json`
   - `prompts.json`
