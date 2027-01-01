@@ -242,22 +242,23 @@ def build_dashboard_rows(kb: KnowledgeBase) -> list[list[Any]]:
             "=COUNTA('AI Updates & Features'!C2:C1000)",
         ],
         ["", "", "", "", "", ""],
-        # Section 1: Prompts by AI Platform & Source Integrity (Rows 7-13)
+        # Section 1: Prompts by AI Platform & Source Integrity (Rows 7-15)
         ["PROMPTS BY AI PLATFORM", "Count", "", "PROMPTS BY SOURCE TYPE", "Count", ""],
         ["Claude (Chat & Projects)", '=COUNTIF(\'Prompt Library\'!$F$2:$F$1000,"Claude")', "", "Exact (Spoken / Command)", '=COUNTIF(\'Prompt Library\'!$N$2:$N$1000,"Exact (Spoken)")', ""],
         ["Claude Code", '=COUNTIF(\'Prompt Library\'!$F$2:$F$1000,"Claude Code")', "", "Exact Core + Context", '=COUNTIF(\'Prompt Library\'!$N$2:$N$1000,"Exact Core + Context")', ""],
         ["Claude Duet", '=COUNTIF(\'Prompt Library\'!$F$2:$F$1000,"Claude Duet")', "", "Reconstructed from Demo", '=COUNTIF(\'Prompt Library\'!$N$2:$N$1000,"Reconstructed from Demo")', ""],
-        ["ChatGPT / Cross-Tool", '=COUNTIF(\'Prompt Library\'!$F$2:$F$1000,"*ChatGPT*")', "", "Auto-Detected (Pending Review)", '=COUNTIF(\'Prompt Library\'!$N$2:$N$1000,"Exact Candidate*")', ""],
-        ["Gemini", '=COUNTIF(\'Prompt Library\'!$F$2:$F$1000,"*Gemini*")', "", "Total Verified Prompts", '=SUM(E8:E11)', ""],
-        ["Other", '=COUNTIF(\'Prompt Library\'!$F$2:$F$1000,"Other")', "", "Check: Matches Total Prompts", '=IF(E12=D5,"OK","CHECK")', ""],
-        ["Total Platform Prompts", '=SUM(B8:B13)', "", "", "", ""],
+        ["Gemini", '=COUNTIF(\'Prompt Library\'!$F$2:$F$1000,"Gemini")', "", "Auto-Detected (Pending Review)", '=COUNTIF(\'Prompt Library\'!$N$2:$N$1000,"Exact Candidate*")', ""],
+        ["Google Antigravity", '=COUNTIF(\'Prompt Library\'!$F$2:$F$1000,"Google Antigravity")', "", "Total Verified Prompts", '=SUM(E8:E11)', ""],
+        ["ChatGPT / Cross-Tool", '=COUNTIF(\'Prompt Library\'!$F$2:$F$1000,"*ChatGPT*")', "", "Check: Matches Total Prompts", '=IF(E12=D5,"OK","CHECK")', ""],
+        ["Other", '=COUNTIF(\'Prompt Library\'!$F$2:$F$1000,"Other")', "", "", "", ""],
+        ["Total Platform Prompts", '=SUM(B8:B14)', "", "Check: Matches Total Prompts", '=IF(B15=D5,"OK","CHECK")', ""],
         ["", "", "", "", "", ""],
         # Section 2: Videos by Month & Features by Verification/Status (starts Row 13)
         ["VIDEOS BY MONTH", "Videos", "", "NEW FEATURES BY AI TOOL", "Count", ""],
     ]
 
     # Add up to 6 months on the left, key AI tool feature counts on the right
-    feature_tools = ["Claude", "Claude Code", "Claude Duet", "ChatGPT", "Gemini"]
+    feature_tools = ["Claude", "Claude Code", "Claude Duet", "Gemini", "Google Antigravity", "ChatGPT", "Other"]
     max_pair = max(len(months[:6]), len(feature_tools))
     for i in range(max_pair):
         left_lbl = months[i] if i < len(months[:6]) else ""

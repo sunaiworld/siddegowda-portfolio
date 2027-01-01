@@ -6,8 +6,13 @@
     "main_features": "Sonnet 5.6 (free), Opus 5.6 (paid), Memory & ChatGPT import, Quick Write, Voice Mode (~50 languages), Docs/Slides/Sheets/Design, Artifacts as desktop apps, multi-account Connectors, reusable Skills, Plugins, Research, Live Translation, 3D Builds, Multi-agent Projects.",
     "pricing": "Freemium (Free $0; Pro $20/mo or $17/mo annual; Max $100/mo; Ultra $200/mo)",
     "alternative_tools": "ChatGPT, Gemini, Perplexity",
-    "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
-    "source_videos": ["Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"],
+    "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY); Give Me 18 Minutes and You’ll Be Ready for AI in 2027 (pIHG29aMboU); Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY); Give Me 18 Minutes and You’ll Be Ready for AI in 2027 (pIHG29aMboU); Sam Altman’s New AI Is So POWERFUL, You’re Not Allowed To Use It (+28 AI Updates) (d49ke0qKRxA)",
+    "source_videos": [
+      "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
+      "Give Me 18 Minutes and You’ll Be Ready for AI in 2027 (pIHG29aMboU)",
+      "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY); Give Me 18 Minutes and You’ll Be Ready for AI in 2027 (pIHG29aMboU)",
+      "Sam Altman’s New AI Is So POWERFUL, You’re Not Allowed To Use It (+28 AI Updates) (d49ke0qKRxA)"
+    ],
     "category": "AI Assistant"
   },
   {
@@ -18,7 +23,9 @@
     "pricing": "Paid (included in Pro, Max, Ultra & Team plans; shares usage pool)",
     "alternative_tools": "Cursor, Windsurf, GitHub Copilot, Codex CLI",
     "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
-    "source_videos": ["Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"],
+    "source_videos": [
+      "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"
+    ],
     "category": "AI Coding & Agents"
   },
   {
@@ -28,8 +35,11 @@
     "main_features": "Dedicated cloud VM, Model & Effort settings, App monitoring (Mail/Calendar/Chat), live Cloud Browser, Rules & Action Cards, Morning Brief. Waitlist ended Dec 2026 (available in India; not yet EEA/UK/Switzerland).",
     "pricing": "Paid (included in Pro, Max, Ultra & Team plans; shares usage pool)",
     "alternative_tools": "OpenAI Operator/Agents, Zapier Agents, n8n AI Agents",
-    "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
-    "source_videos": ["Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"],
+    "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY); This Is the BEST FREE Claude Feature Ever Released (Duet and $500 Every Week) (mMGeqz0qcWo)",
+    "source_videos": [
+      "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
+      "This Is the BEST FREE Claude Feature Ever Released (Duet and $500 Every Week) (mMGeqz0qcWo)"
+    ],
     "category": "AI Agent"
   },
   {
@@ -40,7 +50,9 @@
     "pricing": "Paid (requires paid Claude plan + Workspace Marketplace install)",
     "alternative_tools": "Gemini for Google Workspace, ChatGPT add-ons",
     "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
-    "source_videos": ["Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"],
+    "source_videos": [
+      "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"
+    ],
     "category": "Productivity Add-on"
   },
   {
@@ -51,7 +63,9 @@
     "pricing": "Paid (included with paid Claude plans)",
     "alternative_tools": "Perplexity Comet, Arc Max, ChatGPT Operator",
     "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
-    "source_videos": ["Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"],
+    "source_videos": [
+      "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"
+    ],
     "category": "Browser Extension"
   },
   {
@@ -61,8 +75,13 @@
     "main_features": "General AI chat, Memory export/summary, voice, image/file analysis.",
     "pricing": "Freemium",
     "alternative_tools": "Claude, Gemini, Perplexity",
-    "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
-    "source_videos": ["Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"],
+    "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY); Give Me 18 Minutes and You’ll Be Ready for AI in 2027 (pIHG29aMboU); Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY); Give Me 18 Minutes and You’ll Be Ready for AI in 2027 (pIHG29aMboU); Sam Altman’s New AI Is So POWERFUL, You’re Not Allowed To Use It (+28 AI Updates) (d49ke0qKRxA)",
+    "source_videos": [
+      "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
+      "Give Me 18 Minutes and You’ll Be Ready for AI in 2027 (pIHG29aMboU)",
+      "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY); Give Me 18 Minutes and You’ll Be Ready for AI in 2027 (pIHG29aMboU)",
+      "Sam Altman’s New AI Is So POWERFUL, You’re Not Allowed To Use It (+28 AI Updates) (d49ke0qKRxA)"
+    ],
     "category": "AI Assistant"
   },
   {
@@ -73,7 +92,9 @@
     "pricing": "Free (database & verified connector)",
     "alternative_tools": "Google Scholar, Semantic Scholar, Consensus, Elicit",
     "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
-    "source_videos": ["Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"],
+    "source_videos": [
+      "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"
+    ],
     "category": "Research Plugin"
   },
   {
@@ -84,7 +105,9 @@
     "pricing": "Paid",
     "alternative_tools": "Microsoft 365 Copilot, Claude for Google Workspace",
     "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
-    "source_videos": ["Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"],
+    "source_videos": [
+      "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"
+    ],
     "category": "Productivity Add-on"
   },
   {
@@ -95,7 +118,9 @@
     "pricing": "Free",
     "alternative_tools": "Cursor, Windsurf, JetBrains IDEs",
     "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
-    "source_videos": ["Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"],
+    "source_videos": [
+      "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"
+    ],
     "category": "Developer IDE"
   },
   {
@@ -106,7 +131,9 @@
     "pricing": "Paid (per order + fees)",
     "alternative_tools": "BigBasket, Zepto, Swiggy Instamart",
     "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
-    "source_videos": ["Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"],
+    "source_videos": [
+      "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"
+    ],
     "category": "E-Commerce (Demo Site)"
   },
   {
@@ -117,7 +144,9 @@
     "pricing": "Paid (per order + fees)",
     "alternative_tools": "Blinkit, Zepto, Swiggy Instamart",
     "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
-    "source_videos": ["Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"],
+    "source_videos": [
+      "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"
+    ],
     "category": "E-Commerce (Demo Site)"
   },
   {
@@ -127,8 +156,11 @@
     "main_features": "Live guided session for non-coders using Claude.",
     "pricing": "Free",
     "alternative_tools": "Anthropic Academy, DeepLearning.AI short courses",
-    "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
-    "source_videos": ["Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"],
+    "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY); Learn Google AI in 23 Minutes (35 Tips, Beginner to Pro) (O1zTH01syZ4)",
+    "source_videos": [
+      "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
+      "Learn Google AI in 23 Minutes (35 Tips, Beginner to Pro) (O1zTH01syZ4)"
+    ],
     "category": "Learning Resource"
   },
   {
@@ -139,7 +171,191 @@
     "pricing": "Free (check site for signup terms)",
     "alternative_tools": "Anthropic Prompt Library",
     "source_video": "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)",
-    "source_videos": ["Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"],
+    "source_videos": [
+      "Claude Is Completely Different Now (35 Features You Need to Know) (PTm9ll8-uTY)"
+    ],
     "category": "Learning Resource"
+  },
+  {
+    "tool_name": "Gemini",
+    "website_url": "https://gemini.google.com",
+    "purpose": "Google's flagship AI assistant integrated with Gmail, Drive, Photos, Calendar, Live camera, Canvas, and Chrome.",
+    "main_features": "Personal Intelligence (@Gmail/@Drive), Gemini Live background tasks, Tasks free in ~190 countries, Memory Import, Nano Banana 3, Canvas, Sketch-to-App.",
+    "pricing": "Freemium",
+    "alternative_tools": "Claude, ChatGPT, Perplexity",
+    "source_video": "Learn Google AI in 23 Minutes (35 Tips, Beginner to Pro) (O1zTH01syZ4)",
+    "category": "AI Assistant",
+    "source_videos": [
+      "Learn Google AI in 23 Minutes (35 Tips, Beginner to Pro) (O1zTH01syZ4)"
+    ]
+  },
+  {
+    "tool_name": "Google Antigravity",
+    "website_url": "https://antigravity.google",
+    "purpose": "Google's agentic build & automation platform with desktop app, mobile app, remote cloud agents, and multi-agent Swarms.",
+    "main_features": "Mobile app (Android 14/iOS 26), free Gemini Helium & remote agents, /swarm, /goal, /grill-me, /theme, /btw, Nano Banana 3, 30+ plugins, Orchestrator.",
+    "pricing": "Freemium (Free weekly quota; Paid adds Neon/Carbon/Orchestrator & scheduled cloud runs)",
+    "alternative_tools": "Claude Code, OpenAI Codex, Cursor",
+    "source_video": "Google Antigravity Just Became a Whole New App Again (13 New Features You Need to See) (t8ScbZtHnZ4)",
+    "category": "AI Agent IDE",
+    "source_videos": [
+      "Google Antigravity Just Became a Whole New App Again (13 New Features You Need to See) (t8ScbZtHnZ4)"
+    ]
+  },
+  {
+    "tool_name": "NotebookLM (Gemini Notebook)",
+    "website_url": "https://notebooklm.google.com",
+    "purpose": "Grounded research & study companion turning lectures and PDFs into Q&A, slides, quizzes, and narrated videos.",
+    "main_features": "Built-in lecture recorder, PDF-to-Video Overview, Slides generation, source-grounded explanations.",
+    "pricing": "Freemium",
+    "alternative_tools": "Claude Projects, Perplexity Spaces",
+    "source_video": "Learn Google AI in 23 Minutes (35 Tips, Beginner to Pro) (O1zTH01syZ4)",
+    "category": "AI Research",
+    "source_videos": [
+      "Learn Google AI in 23 Minutes (35 Tips, Beginner to Pro) (O1zTH01syZ4)"
+    ]
+  },
+  {
+    "tool_name": "Nano Banana 3",
+    "website_url": "https://gemini.google.com",
+    "purpose": "Google's Dec 2026 image generation & targeted editing model inside Gemini and Antigravity.",
+    "main_features": "Single-element edits preserving scene/fonts, exact hex color brand kits, layered 3D-tiltable posters in Antigravity.",
+    "pricing": "Freemium",
+    "alternative_tools": "Ideogram, Midjourney, ChatGPT Image Gen",
+    "source_video": "Learn Google AI in 23 Minutes (35 Tips, Beginner to Pro) (O1zTH01syZ4)",
+    "category": "Image Generation",
+    "source_videos": [
+      "Learn Google AI in 23 Minutes (35 Tips, Beginner to Pro) (O1zTH01syZ4)"
+    ]
+  },
+  {
+    "tool_name": "Google Vids",
+    "website_url": "https://vids.new",
+    "purpose": "Google's AI video creation tool (25 free AI clips/month promo until Jan 31, 2027).",
+    "main_features": "Prompt-to-video clip generation directly from any Google account.",
+    "pricing": "Freemium",
+    "alternative_tools": "Veo, Runway, Kling, Code-to-Video",
+    "source_video": "Learn Google AI in 23 Minutes (35 Tips, Beginner to Pro) (O1zTH01syZ4)",
+    "category": "AI Video",
+    "source_videos": [
+      "Learn Google AI in 23 Minutes (35 Tips, Beginner to Pro) (O1zTH01syZ4)"
+    ]
+  },
+  {
+    "tool_name": "SynthID Detector",
+    "website_url": "https://synthid.com",
+    "purpose": "Public checker to detect embedded AI watermarks in photos, videos, and audio.",
+    "main_features": "Checks Google/OpenAI/participating-lab watermarks and surfaces edit date when available.",
+    "pricing": "Free",
+    "alternative_tools": "Content Credentials / C2PA Verify",
+    "source_video": "Learn Google AI in 23 Minutes (35 Tips, Beginner to Pro) (O1zTH01syZ4)",
+    "category": "AI Safety / Verification",
+    "source_videos": [
+      "Learn Google AI in 23 Minutes (35 Tips, Beginner to Pro) (O1zTH01syZ4)"
+    ]
+  },
+  {
+    "tool_name": "Google AI Studio",
+    "website_url": "https://aistudio.google.com",
+    "purpose": "Google's developer playground & no-code Android app builder with BYO API key management.",
+    "main_features": "Prompt-to-Android app with live in-browser phone preview, Gemini API key provisioning.",
+    "pricing": "Freemium (free tier + pay-per-use API)",
+    "alternative_tools": "Claude Console, OpenAI Platform",
+    "source_video": "Learn Google AI in 23 Minutes (35 Tips, Beginner to Pro) (O1zTH01syZ4)",
+    "category": "Developer Platform",
+    "source_videos": [
+      "Learn Google AI in 23 Minutes (35 Tips, Beginner to Pro) (O1zTH01syZ4)"
+    ]
+  },
+  {
+    "tool_name": "Firecrawl / Subframe / Tiny Host (Antigravity Plugins)",
+    "website_url": "https://antigravity.google",
+    "purpose": "3-plugin web pipeline inside Antigravity for studying layouts, designing UI, and deploying live links.",
+    "main_features": "Firecrawl web extraction, Subframe UI design, Tiny Host one-click hosting (free link includes bottom banner).",
+    "pricing": "Freemium",
+    "alternative_tools": "Vercel, Netlify, v0, Lovable",
+    "source_video": "Google Antigravity Just Became a Whole New App Again (13 New Features You Need to See) (t8ScbZtHnZ4)",
+    "category": "Web Plugins",
+    "source_videos": [
+      "Google Antigravity Just Became a Whole New App Again (13 New Features You Need to See) (t8ScbZtHnZ4)"
+    ]
+  },
+  {
+    "tool_name": "NSE India Official MCP Connectors",
+    "website_url": "https://mcp.nseindia.in/bhavcopy/cm/mcp",
+    "purpose": "Official free National Stock Exchange of India MCP connectors for Claude (closing Bhavcopy & delayed intraday data).",
+    "main_features": "Closing data (`bhavcopy/cm/mcp`) and few-min delayed live data (`cmmkt/mcp`). Analysis only, not for trading.",
+    "pricing": "Free",
+    "alternative_tools": "Yahoo Finance, Screener.in, TradingView",
+    "source_video": "Sam Altman’s New AI Is So POWERFUL, You’re Not Allowed To Use It (+28 AI Updates) (d49ke0qKRxA)",
+    "category": "Finance MCP",
+    "source_videos": [
+      "Sam Altman’s New AI Is So POWERFUL, You’re Not Allowed To Use It (+28 AI Updates) (d49ke0qKRxA)"
+    ]
+  },
+  {
+    "tool_name": "Google Research-Visuals Skill",
+    "website_url": "https://github.com/google-gemini/demolab",
+    "purpose": "Free drop-in skill teaching AI coding agents to build clean article-grade charts, diagrams, and maps.",
+    "main_features": "Install via `npx skills add google-gemini/demolab --skill research-visuals`.",
+    "pricing": "Free",
+    "alternative_tools": "Mermaid, D3.js, Matplotlib",
+    "source_video": "Sam Altman’s New AI Is So POWERFUL, You’re Not Allowed To Use It (+28 AI Updates) (d49ke0qKRxA)",
+    "category": "AI Skill",
+    "source_videos": [
+      "Sam Altman’s New AI Is So POWERFUL, You’re Not Allowed To Use It (+28 AI Updates) (d49ke0qKRxA)"
+    ]
+  },
+  {
+    "tool_name": "NVIDIA nanolize 3D Video Skill",
+    "website_url": "https://github.com/NVlabs/nanolize",
+    "purpose": "Free open-source skill distilled from NVIDIA's multi-agent 3D film experiment to help coding AIs produce 3D code-rendered videos.",
+    "main_features": "Procedural 3D scene/lighting control so one tweak updates only that element.",
+    "pricing": "Free",
+    "alternative_tools": "Remotion, Three.js, Blender Python",
+    "source_video": "Sam Altman’s New AI Is So POWERFUL, You’re Not Allowed To Use It (+28 AI Updates) (d49ke0qKRxA)",
+    "category": "AI Video / Skill",
+    "source_videos": [
+      "Sam Altman’s New AI Is So POWERFUL, You’re Not Allowed To Use It (+28 AI Updates) (d49ke0qKRxA)"
+    ]
+  },
+  {
+    "tool_name": "Skyfall (Local Mac Voice Control)",
+    "website_url": "https://github.com/PycKamil/skyfall",
+    "purpose": "Free open-source app that controls a Mac by voice entirely on-device so nothing leaves your computer.",
+    "main_features": "Local offline voice commands for macOS privacy.",
+    "pricing": "Free",
+    "alternative_tools": "Apple Voice Control, Claude Quick Write",
+    "source_video": "Sam Altman’s New AI Is So POWERFUL, You’re Not Allowed To Use It (+28 AI Updates) (d49ke0qKRxA)",
+    "category": "Voice Automation",
+    "source_videos": [
+      "Sam Altman’s New AI Is So POWERFUL, You’re Not Allowed To Use It (+28 AI Updates) (d49ke0qKRxA)"
+    ]
+  },
+  {
+    "tool_name": "Ideogram Canvas",
+    "website_url": "https://ideogram.ai",
+    "purpose": "Node-based creative board chaining prompt → image → product placement → video ads.",
+    "main_features": "Updating one upstream node refreshes downstream ad variations for multiple SKUs.",
+    "pricing": "Freemium",
+    "alternative_tools": "Canva, Adobe Firefly Boards, ComfyUI",
+    "source_video": "Sam Altman’s New AI Is So POWERFUL, You’re Not Allowed To Use It (+28 AI Updates) (d49ke0qKRxA)",
+    "category": "AI Design / Ads",
+    "source_videos": [
+      "Sam Altman’s New AI Is So POWERFUL, You’re Not Allowed To Use It (+28 AI Updates) (d49ke0qKRxA)"
+    ]
+  },
+  {
+    "tool_name": "Grok Bot / Hermes Agent / n8n Nod / Meta Muse",
+    "website_url": "https://n8n.io",
+    "purpose": "Alternative proactive AI agents compared head-to-head against Claude Duet, ChatGPT Dots & Gemini Task.",
+    "main_features": "Grok Bot (team of role bots), Hermes Agent (open-source self-improving skills), n8n Nod (browser + upfront cost, ~$2/mo price check), Meta Muse (rolling out globally, not yet India).",
+    "pricing": "Freemium",
+    "alternative_tools": "Claude Duet, ChatGPT Dots, Gemini Task",
+    "source_video": "This Is the BEST FREE Claude Feature Ever Released (Duet and $500 Every Week) (mMGeqz0qcWo)",
+    "category": "AI Agents",
+    "source_videos": [
+      "This Is the BEST FREE Claude Feature Ever Released (Duet and $500 Every Week) (mMGeqz0qcWo)"
+    ]
   }
 ]

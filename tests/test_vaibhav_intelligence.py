@@ -260,10 +260,14 @@ def test_sheet_builders_produce_all_five_tabs_and_reconciled_formulas():
         "Learning Dashboard",
     ]
     assert list(tabs.keys()) == expected_tabs
-    assert len(tabs["Video Library"]) >= 2
-    assert len(tabs["Prompt Library"]) == 29  # header + 28 prompts
-    assert len(tabs["AI Updates & Features"]) == 38  # header + 37 features
-    assert len(tabs["Tools & Resources"]) == 14  # header + 13 tools
+    assert len(tabs["Video Library"]) == 1 + len(kb.videos)
+    assert len(tabs["Video Library"]) >= 7
+    assert len(tabs["Prompt Library"]) == 1 + len(kb.prompts)
+    assert len(tabs["Prompt Library"]) >= 67
+    assert len(tabs["AI Updates & Features"]) == 1 + len(kb.features)
+    assert len(tabs["AI Updates & Features"]) >= 57
+    assert len(tabs["Tools & Resources"]) == 1 + len(kb.tools)
+    assert len(tabs["Tools & Resources"]) >= 28
     assert tabs["Video Library"][0][0] == "Video ID"
     assert tabs["Prompt Library"][0][0] == "Prompt ID"
     assert tabs["AI Updates & Features"][0][2] == "Feature Name"
