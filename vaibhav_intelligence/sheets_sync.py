@@ -39,18 +39,34 @@ def _safe_hyperlink(url: str, label: str = "") -> str:
     return f'=HYPERLINK("{safe_url}", "{safe_lbl}")'
 
 
+def _extract_youtube_id(url: str) -> str:
+    """Extract canonical 11-char YouTube video ID from youtu.be or youtube.com URLs."""
+    import re
+    m = re.search(r"(?:youtu\.be/|youtube\.com/(?:watch\?.*?v=|embed/|shorts/))([A-Za-z0-9_-]{11})", url or "")
+    return m.group(1) if m else ""
+
+
 def _timestamped_url(url: str, ts: str) -> str:
-    if not url or not ts or "youtu" not in url or "&t=" in url or "?t=" in url:
+    """
+    Build a direct HTTP-200 YouTube watch URL with integer seconds (`&t=139`),
+    avoiding `youtu.be/... ?t=139s` 303 redirects that reset playback to 0:00
+    in several browsers and mobile clients.
+    """
+    if not url or not ts or "youtu" not in url:
         return url
-    parts = [int(x) for x in ts.split("-")[0].split("–")[0].strip().split(":") if x.isdigit()]
+    vid_id = _extract_youtube_id(url)
+    first_ts = ts.split("-")[0].split("–")[0].strip()
+    parts = [int(x) for x in first_ts.split(":") if x.isdigit()]
     if len(parts) == 2:
         secs = parts[0] * 60 + parts[1]
     elif len(parts) == 3:
         secs = parts[0] * 3600 + parts[1] * 60 + parts[2]
     else:
-        return url
+        return f"https://www.youtube.com/watch?v={vid_id}" if vid_id else url
+    if vid_id:
+        return f"https://www.youtube.com/watch?v={vid_id}&t={secs}"
     sep = "&" if "?" in url else "?"
-    return f"{url}{sep}t={secs}s"
+    return f"{url}{sep}t={secs}"
 
 
 def _shorten(text: str, max_len: int = 240) -> str:

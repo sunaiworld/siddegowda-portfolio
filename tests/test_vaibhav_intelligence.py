@@ -269,3 +269,8 @@ def test_sheet_builders_produce_compact_four_tabs_and_reconciled_formulas():
     assert len(tabs["AI Updates & Tools"]) == 1 + len(kb.features) + len(kb.tools)
     assert tabs["AI Updates & Tools"][0] == ["Type", "Tool / Name", "What's New / Purpose", "Use Case & Limits / Pricing", "Source / Link"]
     assert len(tabs["Learning Dashboard"][0]) == 4
+    # Ensure timestamped Watch links use canonical watch?v=...&t=<int> format (no youtu.be 303 redirect or trailing 's')
+    watch_formula = tabs["Prompt Library"][1][5]
+    assert "https://www.youtube.com/watch?v=PTm9ll8-uTY&t=13" in watch_formula
+    assert "youtu.be" not in watch_formula
+    assert "t=13s" not in watch_formula

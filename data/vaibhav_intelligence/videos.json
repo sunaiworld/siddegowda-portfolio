@@ -88,5 +88,50 @@
     "number_of_prompts": 5,
     "analysis_status": "Completed",
     "transcript_status": "Available (Auto EN - 736 lines, verified with video description)"
+  },
+  {
+    "video_id": "eXatkJ2p0k8",
+    "video_title": "Prompt Engineering Is Dead: How SpaceX Engineers Use AI Now (5 Rules, No Code)",
+    "video_url": "https://www.youtube.com/watch?v=eXatkJ2p0k8",
+    "published_date": "2026-12-21",
+    "date_analysed": "2027-01-01",
+    "category": "AI Updates",
+    "main_topic": "5 modern AI prompting & verification rules inspired by SpaceX AI engineer Lauren Tan (3,000 PRs/mo), Google, OpenAI & Notion — no code needed",
+    "key_takeaways": "Old clever prompt tricks are replaced by verification loops ('loop engineering'). 5 rules: (1) State exact goal & audience, ask for one piece first; (2) Check what AI actually DID (test order/row/Ctrl+F quote), not what it claims; (3) Define your own pass criteria (3 lines) + use a second AI as skeptical reviewer; (4) Turn repeated corrections into saved yes/no checks — keep Send/Pay/Delete/Publish manual; (5) Taste: generate 20 options, throw out 15, you make the final call. Also teaches asking AI for pro domain vocabulary first.",
+    "new_ai_features": "Loop engineering vs prompt engineering, cross-AI skeptical review, deterministic yes/no checks in Custom Instructions/Projects, one-way vs two-way door automation rules, GPT-6.3 Astra video input for describing hard-to-name visuals",
+    "tools_mentioned": "Claude, ChatGPT, Codex, GPT-6.3 Astra, Notion, Custom Instructions, Projects",
+    "number_of_prompts": 11,
+    "analysis_status": "Completed",
+    "transcript_status": "Available (Auto EN - 675 lines, verified with video description)"
+  },
+  {
+    "video_id": "_YRSEH3D9aw",
+    "video_title": "Learn to Find a Job With AI in 20 Minutes (7 Steps, No Coding)",
+    "video_url": "https://www.youtube.com/watch?v=_YRSEH3D9aw",
+    "published_date": "2026-12-23",
+    "date_analysed": "2027-01-01",
+    "category": "Claude",
+    "main_topic": "End-to-end 7-step AI job hunt using Claude (or free Google Antigravity) + 3 free GitHub tools: Career-Ops, Freehire & JobSpy",
+    "key_takeaways": "AI checked 8,500+ job posts and narrowed down to just 3 high-fit roles (skipping a misleading 'Product Analyst' role that was actually junior PM). Key rules: verify roles are still open before scoring; tailor CV using ONLY what is in your CV and re-check line-by-line (caught 'funnels' vs 1 'funnel'); NEVER auto-apply (LinkedIn bans bots; cold apps = ~2 offers/1,000 vs referrals ~36x higher per Ashby); set 3-day & 7-day follow-up reminders; mock interview catching invented numbers; automate morning brief via Claude Duet ('Never press Apply'). Includes WEF 7 fastest-growing skills audit + 5-move Employee Disruptor Playbook.",
+    "new_ai_features": "Career-Ops (Antigravity + Claude compatible), Freehire multi-board search incl. LinkedIn posts, JobSpy aggregator, Claude Duet daily job-hunt rule, Slack/Teams 60-day pain-point audit",
+    "tools_mentioned": "Claude, Claude Duet, Google Antigravity, Career-Ops, Freehire, JobSpy, NotebookLM, Slack, Teams",
+    "number_of_prompts": 9,
+    "analysis_status": "Completed",
+    "transcript_status": "Available (Auto EN - 544 lines, verified with video description)"
+  },
+  {
+    "video_id": "9rDDbhmrXOk",
+    "video_title": "ChatGPT Just Dropped 12 INSANE New Features (Master All in 15 Mins)",
+    "video_url": "https://www.youtube.com/watch?v=9rDDbhmrXOk",
+    "published_date": "2026-12-08",
+    "date_analysed": "2027-01-01",
+    "category": "ChatGPT",
+    "main_topic": "12 new ChatGPT mobile/desktop features: bottom tabs, Chat/Work switch, ChatGPT Dots background agent, Space, rules, progress updates & playable phone slides",
+    "key_takeaways": "Hands-on test of ChatGPT Plus mobile redesign + Dot proactive agent (available on Plus/Pro/Business/Enterprise, 18+, not Free/Go). One message produced 5 custom movie posters + an 8-slide playable phone presentation in ~6 min while closed. Dot proactively offered to cut out repeated face photos for thumbnails. Honest failures shown on camera: Google account connection failed, calling the dot failed, and 'Dot's computer' view said unavailable — wait if Gmail/Calendar is your main need.",
+    "new_ai_features": "New bottom tabs + pin/arrange, Chat vs Work switch + thinking slider, ChatGPT Dots background execution, Space (docs/sites/images/slides), Dot rules & saved logins, Proactive suggestions, Laptop sync + Codex remote, Playable phone slides",
+    "tools_mentioned": "ChatGPT, ChatGPT Dots, ChatGPT Space, OpenAI Codex",
+    "number_of_prompts": 4,
+    "analysis_status": "Completed",
+    "transcript_status": "Available (Auto EN - 375 lines, verified with video description)"
   }
 ]
