@@ -18,9 +18,9 @@ from akshat_intelligence.multi_expert import (
 
 
 def test_multi_expert_tab_isolated_from_core_akshat_tabs():
-    assert MULTI_EXPERT_TAB == "Multi-Expert Investment Insights"
+    assert MULTI_EXPERT_TAB == "Multi-Expert Tips"
     assert MULTI_EXPERT_TAB not in TABS
-    assert len(TABS) == 10
+    assert len(TABS) == 6
     assert len(EXPERT_CHANNELS) == 5
 
 

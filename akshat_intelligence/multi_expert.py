@@ -35,7 +35,7 @@ from akshat_intelligence.youtube_tracker import (
 
 log = logging.getLogger("akshat_intelligence")
 
-MULTI_EXPERT_TAB = "Multi-Expert Investment Insights"
+MULTI_EXPERT_TAB = "Multi-Expert Tips"
 MULTI_EXPERT_VIDEOS_JSON = os.path.join(DATA_DIR, "experts_videos.json")
 MULTI_EXPERT_TIPS_JSON = os.path.join(DATA_DIR, "experts_tips.json")
 MULTI_EXPERT_PROFILES_JSON = os.path.join(DATA_DIR, "experts_profiles.json")
@@ -108,8 +108,25 @@ TIP_CATEGORIES = [
 def _link_cell(url: str, label: str = "") -> str:
     if not url or not url.startswith("http"):
         return label or ""
-    safe_label = (label or url).replace('"', "'")
-    return f'=HYPERLINK("{url}", "{safe_label}")'
+    import re as _re
+    m_id = _re.search(r"(?:youtu\.be/|youtube\.com/(?:watch\?.*?v=|embed/|shorts/))([A-Za-z0-9_-]{11})", url)
+    clean_url = url
+    auto_lbl = ""
+    if m_id:
+        vid_id = m_id.group(1)
+        m_t = _re.search(r"[?&]t=(\d+)s?", url)
+        if m_t:
+            secs = int(m_t.group(1))
+            mm, ss = divmod(secs, 60)
+            hh, mm = divmod(mm, 60)
+            ts = f"{hh:02d}:{mm:02d}:{ss:02d}" if hh else f"{mm:02d}:{ss:02d}"
+            clean_url = f"https://www.youtube.com/watch?v={vid_id}&t={secs}"
+            auto_lbl = f"@ {ts}"
+        else:
+            clean_url = f"https://www.youtube.com/watch?v={vid_id}"
+            auto_lbl = "Video"
+    safe_label = (label or auto_lbl or clean_url).replace("▶", "").strip().replace('"', "'")
+    return f'=HYPERLINK("{clean_url}", "{safe_label}")'
 
 
 def merge_expert_videos(
@@ -333,6 +350,8 @@ def build_multi_expert_tab_payload() -> tuple[list[list[Any]], dict[str, int]]:
     ]))
     sec["B_start"] = len(rows)
     for t in sorted(tips, key=lambda x: x.get("date", ""), reverse=True):
+        ts_val = (t.get("timestamp") or "").strip()
+        lbl = f"@ {ts_val}" if ts_val else t.get("source_label", "Video")
         rows.append(pad([
             t.get("date", ""),
             t.get("expert", ""),
@@ -340,8 +359,8 @@ def build_multi_expert_tab_payload() -> tuple[list[list[Any]], dict[str, int]]:
             t.get("tip", ""),
             t.get("why_it_matters", ""),
             t.get("practical_application", ""),
-            _link_cell(t.get("source_url", ""), t.get("source_label", "")),
-            t.get("timestamp", ""),
+            _link_cell(t.get("source_url", ""), lbl),
+            ts_val,
             t.get("confidence", "High"),
         ]))
     sec["B_end"] = len(rows)
@@ -485,15 +504,65 @@ def build_multi_expert_tab_payload() -> tuple[list[list[Any]], dict[str, int]]:
     return rows, sec
 
 
+def build_multi_expert_compact_rows() -> list[list[Any]]:
+    """
+    Compact 6-column 'Multi-Expert Tips' tab (~1,120 px total width).
+    Keeps the highest-value content: 29 timestamped actionable tips (direct HTTP-200
+    watch?v=<ID>&t=<int> ASCII '@ MM:SS' links), 5 creator profiles, and 15-point checklist.
+    """
+    tips = load_json(MULTI_EXPERT_TIPS_JSON, [])
+    profiles = load_json(MULTI_EXPERT_PROFILES_JSON, [])
+    checklist = load_json(MULTI_EXPERT_CHECKLIST_JSON, [])
+
+    rows: list[list[Any]] = [
+        ["Expert", "Category", "Actionable Tip", "Why It Matters", "How to Apply", "Watch"],
+    ]
+    for t in sorted(tips, key=lambda x: x.get("date", ""), reverse=True):
+        ts_val = (t.get("timestamp") or "").strip()
+        lbl = f"@ {ts_val}" if ts_val else "Video"
+        rows.append([
+            t.get("expert", ""),
+            t.get("category", ""),
+            t.get("tip", ""),
+            t.get("why_it_matters", ""),
+            t.get("practical_application", ""),
+            _link_cell(t.get("source_url", ""), lbl),
+        ])
+
+    rows.append(["", "", "", "", "", ""])
+    rows.append(["EXPERT PROFILES", "Focus", "Core Philosophy", "What to Learn", "Vs Akshat", "Channel"])
+    for p in profiles:
+        rows.append([
+            p.get("expert", ""),
+            p.get("primary_expertise", ""),
+            p.get("philosophy", ""),
+            p.get("what_to_learn", ""),
+            p.get("diff_from_akshat", ""),
+            _link_cell(p.get("channel_url", ""), p.get("handle", "")),
+        ])
+
+    rows.append(["", "", "", "", "", ""])
+    rows.append(["15-POINT CHECKLIST", "Pillar", "Criterion", "What to Check", "Red Flag", "Experts"])
+    for i, c in enumerate(checklist, start=1):
+        rows.append([
+            f"#{i}",
+            c.get("pillar", ""),
+            c.get("criterion", ""),
+            c.get("what_to_check", ""),
+            c.get("red_flag", ""),
+            c.get("experts", ""),
+        ])
+    return rows
+
+
 def push_multi_expert_tab(spreadsheet_id: str) -> None:
     """
-    Push ONLY the 'Multi-Expert Investment Insights' tab via gspread (for GitHub Actions).
-    Strictly refuses to touch any of the 10 existing Akshat Shrivastava tabs!
+    Push ONLY the compact 'Multi-Expert Tips' tab via gspread (for GitHub Actions).
     """
     import gspread
     from google.oauth2.service_account import Credentials
 
-    assert MULTI_EXPERT_TAB not in TABS, "Safety check: tab must remain separate from core 10 Akshat tabs"
+    assert MULTI_EXPERT_TAB not in TABS, "Safety check: tab must remain separate from core Akshat tabs"
     creds_json = os.environ.get("GOOGLE_CREDENTIALS_JSON", "")
     if not creds_json:
         raise RuntimeError("GOOGLE_CREDENTIALS_JSON env var is not set.")
@@ -502,11 +571,11 @@ def push_multi_expert_tab(spreadsheet_id: str) -> None:
     gc = gspread.authorize(creds)
     sh = gc.open_by_key(spreadsheet_id)
 
-    rows, _ = build_multi_expert_tab_payload()
+    rows = build_multi_expert_compact_rows()
     try:
         ws = sh.worksheet(MULTI_EXPERT_TAB)
     except Exception:
-        ws = sh.add_worksheet(MULTI_EXPERT_TAB, rows=max(len(rows) + 40, 200), cols=10)
+        ws = sh.add_worksheet(MULTI_EXPERT_TAB, rows=max(len(rows) + 40, 120), cols=8)
     ws.clear()
     ws.update(range_name="A1", values=rows, value_input_option="USER_ENTERED")
-    log.info("Updated ONLY '%s' (%d rows x 9 cols) — core Akshat tabs untouched.", MULTI_EXPERT_TAB, len(rows))
+    log.info("Updated '%s' (%d rows x 6 cols).", MULTI_EXPERT_TAB, len(rows))

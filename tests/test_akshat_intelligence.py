@@ -19,11 +19,14 @@ from akshat_intelligence.knowledge_base import (
 from akshat_intelligence.sheets_writer import build_all_tab_data
 
 
-def test_exact_10_tabs():
-    assert len(TABS) == 10
+def test_compact_6_core_tabs():
+    assert len(TABS) == 6
     assert "Investment Dashboard" in TABS
-    assert "Currency and Inflation Calculator" in TABS
-    assert "Swing Trading Framework" in TABS
+    assert "Principles & Insights" in TABS
+    assert "Stocks & Valuation" in TABS
+    assert "Swing & ETFs" in TABS
+    assert "FX & Inflation Calc" in TABS
+    assert "Video Library" in TABS
 
 
 def test_video_deduplication_preserves_history():
@@ -152,10 +155,17 @@ def test_knowledge_base_integrity_and_no_duplicates():
     for u in unavail:
         assert "Skipped" in u["analysis_status"] or "Unavailable" in u["analysis_status"]
 
-    # Ensure all 10 tabs build cleanly with formulas
+    # Ensure all 6 compact tabs build cleanly with live formulas & fixed YouTube URLs
     tab_data = build_all_tab_data(state)
     assert set(tab_data.keys()) == set(TABS)
-    calc_rows = tab_data["Currency and Inflation Calculator"]
+    calc_rows = tab_data["FX & Inflation Calc"]
     assert any("=(1+C16)*(1+$B$7)-1" in str(c) for row in calc_rows for c in row)
     dash_rows = tab_data["Investment Dashboard"]
     assert any("COUNTA('Video Library'!" in str(c) for row in dash_rows for c in row)
+    pi_rows = tab_data["Principles & Insights"]
+    assert pi_rows[0] == ["Type", "Category / Topic", "Principle / His View", "Explanation / Argument", "Action / Impact", "Watch"]
+    # Every timestamped link uses canonical watch?v=<ID>&t=<int> (no trailing 's', no '▶')
+    sample_link = pi_rows[1][5]
+    assert "https://www.youtube.com/watch?v=" in sample_link
+    assert "s\"" not in sample_link and "▶" not in sample_link
+    assert not any("s\"" in str(r[5]) and "t=" in str(r[5]) for r in pi_rows[1:])

@@ -33,32 +33,21 @@ def get_spreadsheet_id() -> str:
     return os.environ.get("AKSHAT_SHEET_ID", "").strip() or DEFAULT_SPREADSHEET_ID
 
 
-# Exact 10 tabs owned exclusively by this module
+# Compact 6 core tabs owned by this module (Multi-Expert Tips is tab 7)
+# Full historical metadata remains preserved in data/akshat_intelligence/*.json.
 TABS = [
     "Investment Dashboard",
+    "Principles & Insights",
+    "Stocks & Valuation",
+    "Swing & ETFs",
+    "FX & Inflation Calc",
     "Video Library",
-    "Investment Principles",
-    "Valuation Framework",
-    "Currency and Inflation Calculator",
-    "Long-Term Stock Analysis",
-    "Swing Trading Framework",
-    "ETF Research",
-    "Market Insights",
-    "Research Updates",
 ]
 
-# Tab sheetIds for the created spreadsheet (resolved dynamically when using gspread)
+# Resolved dynamically in gspread; known IDs used for initial migration
 KNOWN_SHEET_IDS = {
     "Investment Dashboard": 0,
     "Video Library": 971566158,
-    "Investment Principles": 1773584271,
-    "Valuation Framework": 1611678455,
-    "Currency and Inflation Calculator": 374996237,
-    "Long-Term Stock Analysis": 913130848,
-    "Swing Trading Framework": 854257318,
-    "ETF Research": 1243409137,
-    "Market Insights": 597163922,
-    "Research Updates": 20509641,
 }
 
 # Decision classifications (exact set required)
