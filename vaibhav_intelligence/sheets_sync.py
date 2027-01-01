@@ -133,7 +133,7 @@ def build_prompt_library_rows(kb: KnowledgeBase) -> list[list[Any]]:
         url = p.get("video_url", "")
         ts = p.get("timestamp", "")
         ts_link = _timestamped_url(url, ts)
-        watch_label = f"▶ {ts}" if ts else "▶ Video"
+        watch_label = f"@ {ts}" if ts else "Video"
         rows.append([
             p.get("prompt_title", ""),
             p.get("improved_prompt", ""),
@@ -231,10 +231,11 @@ def build_dashboard_rows(kb: KnowledgeBase) -> list[list[Any]]:
         ts = f.get("timestamp", "")
         link = _timestamped_url(src_url, ts)
         check_val = '=IF(AND(B15=B5,D15=C5),"OK","CHECK")' if idx == 0 else ""
+        src_label = f"{f.get('date', '')} @ {ts}" if ts else f.get("date", "Video")
         rows.append([
             f"{f.get('ai_tool', '')}: {_shorten(f.get('feature_name', ''), 48)}",
             _shorten(f.get("what_changed", ""), 140),
-            _safe_hyperlink(link, f"{f.get('date', '')} ▶") if src_url else f.get("date", ""),
+            _safe_hyperlink(link, src_label) if src_url else f.get("date", ""),
             check_val,
         ])
 
